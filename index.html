@@ -492,7 +492,7 @@
               <button id="btn-offline-cancel-pair" type="button" class="text-xs text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800">✕</button>
             </div>
             <div class="flex flex-col items-center">
-              <div id="offline-offer-qr" class="qr-svg-container w-52 h-52 sm:w-56 sm:h-56 bg-white p-2 rounded-2xl shadow-xl flex items-center justify-center"></div>
+              <div id="offline-offer-qr" class="qr-svg-container w-60 h-60 sm:w-64 sm:h-64 bg-white p-2.5 rounded-xl shadow-xl flex items-center justify-center"></div>
               <p class="text-[11px] text-slate-300 text-center mt-2">
                 L'invité scanne ce QR code, puis vous montre son QR Réponse.
               </p>
@@ -526,7 +526,7 @@
         <div id="offline-guest-answer-view" class="hidden space-y-3.5">
           <div class="bg-slate-950/85 border border-emerald-400/40 rounded-2xl p-3.5 text-center space-y-2.5">
             <div class="text-xs font-display font-bold text-emerald-300">Étape 2/2 : Montrez ce QR Réponse à l'hôte !</div>
-            <div id="offline-answer-qr" class="qr-svg-container w-52 h-52 sm:w-56 sm:h-56 mx-auto bg-white p-2 rounded-2xl shadow-xl flex items-center justify-center"></div>
+            <div id="offline-answer-qr" class="qr-svg-container w-60 h-60 sm:w-64 sm:h-64 mx-auto bg-white p-2.5 rounded-xl shadow-xl flex items-center justify-center"></div>
             <p class="text-[11px] text-slate-300 leading-snug">
               Dès que l'hôte scanne ce QR code, vous basculez automatiquement dans la partie !
             </p>
@@ -1790,22 +1790,30 @@
 
         try {
           this.stream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: 'environment' }, width: { ideal: 720 }, height: { ideal: 720 } },
+            video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
             audio: false
           });
           video.srcObject = this.stream;
           await video.play();
           statusEl.textContent = "Visez le QR code avec l'appareil photo...";
 
-          const scanLoop = () => {
+          let lastScanAt = 0;
+          const scanLoop = (ts) => {
             if (!this.stream) return;
-            if (video.readyState === video.HAVE_ENOUGH_DATA && video.videoWidth > 0) {
-              canvas.width = video.videoWidth;
-              canvas.height = video.videoHeight;
-              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-              const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            if (video.readyState === video.HAVE_ENOUGH_DATA && video.videoWidth > 0 && ts - lastScanAt >= 110) {
+              lastScanAt = ts;
+              const vw = video.videoWidth;
+              const vh = video.videoHeight;
+              // Capture du carré central correspondant au viseur aspect-square (object-cover)
+              const side = Math.min(vw, vh);
+              const sx = Math.floor((vw - side) / 2);
+              const sy = Math.floor((vh - side) / 2);
+              canvas.width = side;
+              canvas.height = side;
+              ctx.drawImage(video, sx, sy, side, side, 0, 0, side, side);
+              const imgData = ctx.getImageData(0, 0, side, side);
               if (typeof jsQR === 'function') {
-                const code = jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'dontInvert' });
+                const code = jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'attemptBoth' });
                 if (code && code.data) {
                   const raw = code.data.trim();
                   const cb = this.onDetected;
@@ -1892,15 +1900,27 @@
         else el.classList.add('bg-sky-500/20', 'border-sky-400/40', 'text-sky-200');
       },
 
+      buildQrInstance(payload) {
+        let qr = qrcode(0, 'L'); // Correction L pour densité optimale sur SDP compressé
+        qr.addData(payload);
+        qr.make();
+        // Contournement du bug d'alignement Version 23 dans jsQR 1.4.0 ([6,30,54,74,102] au lieu de 78)
+        if (qr.getModuleCount() === 109) {
+          qr = qrcode(24, 'L');
+          qr.addData(payload);
+          qr.make();
+        }
+        return qr;
+      },
+
       renderQrSvg(containerId, payload) {
         const box = document.getElementById(containerId);
         if (!box) return;
         try {
           if (typeof qrcode === 'function') {
-            const qr = qrcode(0, 'L'); // Correction L pour densité optimale sur SDP compressé
-            qr.addData(payload);
-            qr.make();
-            box.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+            const qr = this.buildQrInstance(payload);
+            // Quiet zone réglementaire de 4 modules (margin = 4 * cellSize = 16)
+            box.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
             return;
           }
         } catch (err) {
@@ -2049,15 +2069,95 @@
       },
 
       /* ------------------------------------------------------------
-         B. MODE 3 : MULTI HORS-LIGNE (100 % P2P • DOUBLE QR + LZSTRING)
+         B. MODE 3 : MULTI HORS-LIGNE (100 % P2P • DOUBLE QR + COMPACTAGE SDP)
          ------------------------------------------------------------ */
+      SDP_TOKENS: [
+        ['~v', 'v=0'],
+        ['~s', 's=-'],
+        ['~t', 't=0 0'],
+        ['~g', 'a=group:BUNDLE 0'],
+        ['~x', 'a=extmap-allow-mixed'],
+        ['~w', 'a=msid-semantic: WMS'],
+        ['~k', 'a=ice-options:trickle'],
+        ['~p', 'a=sctp-port:5000'],
+        ['~z', 'a=max-message-size:262144'],
+        ['~0', 'c=IN IP4 0.0.0.0'],
+        ['~4', 'c=IN IP4 '],
+        ['~m', 'm=application '],
+        ['~d', ' UDP/DTLS/SCTP webrtc-datachannel'],
+        ['~o', 'o=- '],
+        ['~l', ' 2 IN IP4 127.0.0.1'],
+        ['~u', 'a=ice-ufrag:'],
+        ['~P', 'a=ice-pwd:'],
+        ['~A', 'a=setup:actpass'],
+        ['~B', 'a=setup:active'],
+        ['~C', 'a=setup:passive'],
+        ['~M', 'a=mid:0'],
+        ['~c', 'a=candidate:'],
+        ['~U', ' 1 udp '],
+        ['~H', ' typ host generation 0'],
+        ['~I', ' network-id '],
+        ['~N', ' network-cost ']
+      ],
+
+      hexToB64Url(hex) {
+        let bin = '';
+        for (let i = 0; i < hex.length; i += 2) {
+          bin += String.fromCharCode(parseInt(hex.slice(i, i + 2), 16));
+        }
+        return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      },
+
+      b64UrlToHex(b64) {
+        let std = b64.replace(/-/g, '+').replace(/_/g, '/');
+        while (std.length % 4) std += '=';
+        const bin = atob(std);
+        const out = [];
+        for (let i = 0; i < bin.length; i++) {
+          out.push(bin.charCodeAt(i).toString(16).padStart(2, '0').toUpperCase());
+        }
+        return out.join(':');
+      },
+
       compressSignal(payloadObj) {
+        if (payloadObj && (payloadObj.t === 'O' || payloadObj.t === 'A') && typeof payloadObj.s === 'string') {
+          let lines = payloadObj.s.replace(/\r\n/g, '\n').split('\n').filter(Boolean);
+          const hasUdp = lines.some(l => l.startsWith('a=candidate:') && /\s+udp\s+/i.test(l));
+          if (hasUdp) {
+            lines = lines.filter(l => !(l.startsWith('a=candidate:') && /\s+tcp\s+.*\s+9\s+typ\s+host\s+/i.test(l)));
+          }
+          const encoded = lines.map(l => {
+            if (l.startsWith('a=fingerprint:sha-256 ')) {
+              const hex = l.slice(22).replace(/:/g, '');
+              if (/^[0-9a-fA-F]{64}$/.test(hex)) return '~F' + this.hexToB64Url(hex);
+            }
+            let s = l.replace(/~/g, '~;');
+            for (const [tok, full] of this.SDP_TOKENS) {
+              if (s.includes(full)) s = s.split(full).join(tok);
+            }
+            return s;
+          });
+          const compact = `Q2\n${payloadObj.t}\n${encoded.join('\n')}`;
+          const lz = typeof LZString !== 'undefined' ? LZString.compressToEncodedURIComponent(JSON.stringify(payloadObj)) : '';
+          return (!lz || compact.length <= lz.length) ? compact : lz;
+        }
         const json = JSON.stringify(payloadObj);
         return typeof LZString !== 'undefined' ? LZString.compressToEncodedURIComponent(json) : btoa(json);
       },
 
       decompressSignal(rawStr) {
         const clean = String(rawStr || '').trim();
+        if (clean.startsWith('Q2\n') || clean.startsWith('Q2\r\n')) {
+          const parts = clean.replace(/\r\n/g, '\n').split('\n');
+          const type = parts[1];
+          const tokMap = { ';': '~' };
+          this.SDP_TOKENS.forEach(([tok, full]) => { tokMap[tok.slice(1)] = full; });
+          const lines = parts.slice(2).map(l => {
+            if (l.startsWith('~F')) return 'a=fingerprint:sha-256 ' + this.b64UrlToHex(l.slice(2));
+            return l.replace(/~([a-zA-Z0-9;])/g, (m, k) => (k in tokMap ? tokMap[k] : m));
+          });
+          return { t: type, s: lines.join('\r\n') + '\r\n' };
+        }
         let jsonStr = null;
         if (typeof LZString !== 'undefined') {
           jsonStr = LZString.decompressFromEncodedURIComponent(clean);
