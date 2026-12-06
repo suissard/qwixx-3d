@@ -649,10 +649,16 @@
         <div class="h-3"></div>
       </div>
 
-      <!-- Bouton Règles commun -->
-      <button id="btn-open-rules-setup" type="button" class="btn-3d btn-slate w-full py-2.5 rounded-2xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-2">
-        <span>📖</span> Règles officielles en 30 sec
-      </button>
+      <!-- Boutons Profil & Règles communs -->
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btn-open-profile-setup" type="button" class="btn-3d btn-slate py-2.5 px-3 rounded-2xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 truncate">
+          <span id="setup-profile-emoji">🦊</span>
+          <span id="setup-profile-label" class="truncate">Mon profil</span>
+        </button>
+        <button id="btn-open-rules-setup" type="button" class="btn-3d btn-slate py-2.5 px-3 rounded-2xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5">
+          <span>📖</span> Règles (30s)
+        </button>
+      </div>
     </div>
   </section>
 
@@ -708,7 +714,7 @@
        ============================================================ -->
   <main id="game-screen" class="hidden min-h-[100dvh] flex flex-col max-w-2xl mx-auto pb-28 sm:pb-32">
     <!-- Barre supérieure -->
-    <header class="flex items-center justify-between px-3 pt-2.5 pb-1">
+    <header class="flex flex-wrap items-center justify-between gap-1.5 px-3 pt-2.5 pb-1">
       <div class="flex items-center gap-1.5 sm:gap-2">
         <span class="font-display font-bold text-xl bg-gradient-to-r from-red-400 via-amber-300 to-blue-400 bg-clip-text text-transparent">Qwixx</span>
         <span id="locks-counter-badge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-800 border border-white/15 text-slate-200 flex items-center gap-1">
@@ -719,6 +725,9 @@
 
       <div class="flex items-center gap-1.5">
         <button id="btn-toggle-ai-speed" type="button" title="Vitesse IA" class="hidden btn-3d px-2.5 h-9 rounded-xl bg-violet-500/20 border border-violet-400/40 text-violet-200 flex items-center justify-center text-xs font-bold gap-1">🤖 1x</button>
+        <button id="btn-open-profile-game" type="button" title="Mon profil" class="btn-3d px-2 h-9 rounded-xl bg-slate-800/90 border border-white/15 flex items-center justify-center text-base gap-1">
+          <span id="header-profile-emoji">🦊</span>
+        </button>
         <button id="btn-toggle-sound" type="button" title="Son" class="btn-3d w-9 h-9 rounded-xl bg-slate-800/90 border border-white/15 flex items-center justify-center text-base">🔊</button>
         <button id="btn-open-rules-game" type="button" title="Règles" class="btn-3d w-9 h-9 rounded-xl bg-slate-800/90 border border-white/15 flex items-center justify-center text-base">📖</button>
         <button id="btn-request-restart" type="button" title="Quitter" class="btn-3d w-9 h-9 rounded-xl bg-slate-800/90 border border-white/15 flex items-center justify-center text-base">🔄</button>
@@ -826,11 +835,77 @@
       </div>
     </section>
 
+    <!-- Journal de la partie -->
+    <section id="game-journal-section" class="px-3 mt-2.5">
+      <div class="bg-slate-900/75 backdrop-blur-md border border-white/10 rounded-2xl p-2.5 shadow-lg">
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs font-display font-bold text-slate-200">📜 Journal de la partie</span>
+            <span id="game-journal-count" class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400 border border-white/10">0</span>
+          </div>
+          <button id="btn-toggle-journal" type="button" class="text-[11px] font-semibold text-sky-300 hover:text-sky-200 px-2 py-0.5 rounded-lg bg-slate-800/80 border border-white/10">
+            Tout voir
+          </button>
+        </div>
+        <div id="game-journal-list" class="space-y-1 text-[11px] text-slate-300 max-h-24 overflow-y-auto pr-1"></div>
+      </div>
+    </section>
+
     <!-- Barre d'action fixe en bas -->
     <div class="fixed bottom-0 left-0 right-0 z-40 px-3 pb-3 pt-2 bg-gradient-to-t from-slate-950 via-slate-950/95 to-transparent">
       <div id="action-dock" class="max-w-2xl mx-auto flex items-center gap-2"></div>
     </div>
   </main>
+
+  <!-- ============================================================
+       MODALE : MON PROFIL (NOM & ÉMOJI EN COURS DE PARTIE)
+       ============================================================ -->
+  <div id="profile-modal" class="hidden fixed inset-0 z-[80] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md">
+    <div class="w-full max-w-sm bg-slate-900 border border-white/20 rounded-3xl p-5 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="font-display font-bold text-xl text-white">👤 Mon profil</h3>
+          <p id="profile-modal-subtitle" class="text-[11px] text-slate-400">Enregistré sur cet appareil</p>
+        </div>
+        <button id="btn-close-profile" type="button" class="w-8 h-8 rounded-full bg-slate-800 text-slate-300 font-bold flex items-center justify-center">✕</button>
+      </div>
+
+      <!-- Aperçu en direct -->
+      <div class="flex items-center gap-3 p-3 rounded-2xl bg-slate-950/75 border border-white/10">
+        <div id="profile-preview-avatar" class="w-12 h-12 rounded-2xl bg-orange-500/30 border border-orange-400/50 text-3xl flex items-center justify-center shrink-0">🦊</div>
+        <div class="min-w-0">
+          <div id="profile-preview-name" class="font-display font-bold text-lg text-white truncate">Maman</div>
+          <div class="text-[11px] text-slate-400">Aperçu en partie</div>
+        </div>
+      </div>
+
+      <!-- Nom -->
+      <div>
+        <div class="flex items-center justify-between mb-1">
+          <label for="profile-name-input" class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Nom (max 14 car.)</label>
+          <span id="profile-name-counter" class="text-[10px] font-semibold text-slate-500">0/14</span>
+        </div>
+        <input id="profile-name-input" type="text" maxlength="14" placeholder="Votre prénom"
+          class="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2.5 text-sm font-semibold text-white focus:outline-none focus:border-amber-400" />
+        <p id="profile-name-error" class="hidden text-[11px] text-rose-300 mt-1 font-medium"></p>
+      </div>
+
+      <!-- Émoji : grille rapide + saisie libre -->
+      <div>
+        <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Choisir un émoji</label>
+        <div id="profile-emoji-grid" class="grid grid-cols-8 gap-1.5 mb-2.5"></div>
+        <label for="profile-emoji-input" class="block text-[11px] font-semibold text-slate-400 mb-1">Ou saisir n'importe quel émoji (y compris composés)</label>
+        <input id="profile-emoji-input" type="text" maxlength="32" placeholder="Ex : 🦉, 👨‍👩‍👧‍👦, 🧙‍♀️, 🏳️‍🌈"
+          class="w-full rounded-xl bg-slate-950 border border-white/15 px-3 py-2 text-base text-white focus:outline-none focus:border-sky-400" />
+        <p id="profile-emoji-error" class="hidden text-[11px] text-rose-300 mt-1 font-medium"></p>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5 pt-1">
+        <button id="btn-cancel-profile" type="button" class="btn-3d btn-slate py-2.5 rounded-xl font-bold text-sm">Annuler</button>
+        <button id="btn-save-profile" type="button" class="btn-3d btn-emerald py-2.5 rounded-xl font-display font-bold text-sm">✅ Enregistrer</button>
+      </div>
+    </div>
+  </div>
 
   <!-- ============================================================
        MODALE : VICTOIRE & PODIUM FINAL
@@ -958,6 +1033,149 @@
       { key: 'hard', label: 'Expert' }
     ];
     const DICE_SUM_WAYS = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 7: 6, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
+
+    const PROFILE_STORAGE_KEY = 'qwixx3d.profile.v1';
+    const MAX_PLAYER_NAME_LENGTH = 14;
+    const QUICK_EMOJI_CHOICES = [
+      '🦊', '🐼', '🦁', '🦄', '🐙', '🐸', '🐯', '🚀',
+      '🦉', '🐝', '🦋', '🐉', '👑', '🎯', '🎲', '🌟'
+    ];
+
+    const EMOJI_CLUSTER_RE = /^(?:[\u{1F1E6}-\u{1F1FF}]{2}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|[\u{E0020}-\u{E007F}]+)?(?:\u200D(?:\p{Extended_Pictographic}|[\u2640\u2642\u2695\u2696\u2708\u2764])(?:\uFE0F|\p{Emoji_Modifier})?)*)$/u;
+
+    function splitGraphemes(str) {
+      if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+        const seg = new Intl.Segmenter('fr', { granularity: 'grapheme' });
+        return Array.from(seg.segment(str), g => g.segment);
+      }
+      return Array.from(str);
+    }
+
+    function validatePlayerName(rawName, fallbackName = DEFAULT_NAMES[0]) {
+      const safeFallback = String(fallbackName || DEFAULT_NAMES[0]).trim().slice(0, MAX_PLAYER_NAME_LENGTH) || DEFAULT_NAMES[0];
+      const trimmed = String(rawName == null ? '' : rawName).trim();
+      if (!trimmed) {
+        return { valid: false, value: safeFallback, reason: 'Le nom ne peut pas être vide.' };
+      }
+      const bounded = Array.from(trimmed).slice(0, MAX_PLAYER_NAME_LENGTH).join('').trim();
+      if (!bounded) {
+        return { valid: false, value: safeFallback, reason: 'Le nom ne peut pas être vide.' };
+      }
+      return { valid: true, value: bounded, reason: '' };
+    }
+
+    function validateEmojiInput(rawEmoji, fallbackEmoji = AVATAR_PRESETS[0].emoji) {
+      const trimmed = String(rawEmoji == null ? '' : rawEmoji).trim();
+      if (!trimmed || trimmed.length > 32) {
+        return { valid: false, value: fallbackEmoji, reason: 'Choisissez un émoji ou une courte séquence d’émojis (pas de texte).' };
+      }
+      if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+        const clusters = splitGraphemes(trimmed);
+        if (clusters.length === 0 || clusters.length > 3 || !clusters.every(c => EMOJI_CLUSTER_RE.test(c))) {
+          return { valid: false, value: fallbackEmoji, reason: 'Seuls les émojis sont acceptés (pas de texte ni de chiffres).' };
+        }
+        return { valid: true, value: trimmed, reason: '' };
+      }
+      const fallbackMultiRe = /^(?:[\u{1F1E6}-\u{1F1FF}]{2}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier}|[\u{E0020}-\u{E007F}]+)?(?:\u200D(?:\p{Extended_Pictographic}|[\u2640\u2642\u2695\u2696\u2708\u2764])(?:\uFE0F|\p{Emoji_Modifier})?)*){1,3}$/u;
+      if (!fallbackMultiRe.test(trimmed)) {
+        return { valid: false, value: fallbackEmoji, reason: 'Seuls les émojis sont acceptés (pas de texte ni de chiffres).' };
+      }
+      return { valid: true, value: trimmed, reason: '' };
+    }
+
+    const ProfileStore = {
+      getDefault() {
+        return {
+          name: DEFAULT_NAMES[0],
+          emoji: AVATAR_PRESETS[0].emoji,
+          avatarIdx: 0
+        };
+      },
+
+      resolveAvatarIdxForEmoji(emoji, fallbackIdx = 0) {
+        const idx = AVATAR_PRESETS.findIndex(a => a.emoji === emoji);
+        return idx !== -1 ? idx : (Math.abs(Number(fallbackIdx) || 0) % AVATAR_PRESETS.length);
+      },
+
+      safeGetStorage(customStorage) {
+        if (customStorage !== undefined) return customStorage;
+        try {
+          return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
+        } catch (_) {
+          return null;
+        }
+      },
+
+      load(customStorage) {
+        const def = this.getDefault();
+        const storage = this.safeGetStorage(customStorage);
+        if (!storage || typeof storage.getItem !== 'function') {
+          return { ...def, isDefault: true, persisted: false };
+        }
+        try {
+          const raw = storage.getItem(PROFILE_STORAGE_KEY);
+          if (!raw) return { ...def, isDefault: true, persisted: true };
+          const parsed = JSON.parse(raw);
+          if (!parsed || typeof parsed !== 'object') {
+            return { ...def, isDefault: true, persisted: true };
+          }
+          const nameRes = validatePlayerName(parsed.name, def.name);
+          const emojiRes = validateEmojiInput(parsed.emoji, def.emoji);
+          const avatarIdx = this.resolveAvatarIdxForEmoji(emojiRes.value, parsed.avatarIdx);
+          return {
+            name: nameRes.value,
+            emoji: emojiRes.value,
+            avatarIdx,
+            isDefault: false,
+            persisted: true
+          };
+        } catch (_) {
+          return { ...def, isDefault: true, persisted: false };
+        }
+      },
+
+      save(profileInput, customStorage) {
+        const def = this.getDefault();
+        const nameRes = validatePlayerName(profileInput && profileInput.name, def.name);
+        const emojiRes = validateEmojiInput(profileInput && profileInput.emoji, def.emoji);
+        const avatarIdx = this.resolveAvatarIdxForEmoji(emojiRes.value, profileInput && profileInput.avatarIdx);
+        const cleanProfile = {
+          v: 1,
+          name: nameRes.value,
+          emoji: emojiRes.value,
+          avatarIdx
+        };
+        const storage = this.safeGetStorage(customStorage);
+        let saved = false;
+        if (storage && typeof storage.setItem === 'function') {
+          try {
+            storage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(cleanProfile));
+            saved = true;
+          } catch (_) {
+            saved = false;
+          }
+        }
+        return {
+          saved,
+          profile: {
+            name: cleanProfile.name,
+            emoji: cleanProfile.emoji,
+            avatarIdx: cleanProfile.avatarIdx
+          }
+        };
+      }
+    };
+
+    function buildProfileUpdateMessage({ playerId, token = null, name, emoji, avatarIdx = 0 }) {
+      return {
+        type: 'PROFILE_UPDATE',
+        playerId: Number(playerId),
+        token: token || null,
+        name: String(name || ''),
+        emoji: String(emoji || ''),
+        avatarIdx: Number(avatarIdx) || 0
+      };
+    }
 
     /* ============================================================
        2. SYNTHÉTISEUR AUDIO WEB AUDIO API (100 % AUTONOME)
@@ -2309,6 +2527,7 @@
               id: 0,
               token: this.getToken(),
               name: SetupState.wifiProfile.name.trim() || 'Hôte',
+              emoji: SetupState.wifiProfile.emoji || getAvatarPreset(SetupState.wifiProfile.avatarIdx).emoji,
               avatarIdx: SetupState.wifiProfile.avatarIdx,
               isHost: true,
               connected: true,
@@ -2439,6 +2658,7 @@
                 type: 'JOIN',
                 token: this.getToken(),
                 name: SetupState.wifiProfile.name.trim() || 'Invité',
+                emoji: SetupState.wifiProfile.emoji || getAvatarPreset(SetupState.wifiProfile.avatarIdx).emoji,
                 avatarIdx: SetupState.wifiProfile.avatarIdx
               });
             });
@@ -2620,6 +2840,7 @@
           id: 0,
           token: this.getToken(),
           name: SetupState.offlineProfile.name.trim() || 'Hôte',
+          emoji: SetupState.offlineProfile.emoji || getAvatarPreset(SetupState.offlineProfile.avatarIdx).emoji,
           avatarIdx: SetupState.offlineProfile.avatarIdx,
           isHost: true,
           connected: true,
@@ -2739,6 +2960,7 @@
                 type: 'JOIN',
                 token: this.getToken(),
                 name: SetupState.offlineProfile.name.trim() || 'Invité',
+                emoji: SetupState.offlineProfile.emoji || getAvatarPreset(SetupState.offlineProfile.avatarIdx).emoji,
                 avatarIdx: SetupState.offlineProfile.avatarIdx
               });
               showOfflineSubView('GUEST_LOBBY');
@@ -2864,12 +3086,17 @@
             existing.close = adapter.close;
             existing.connected = true;
             if (!inGame) {
-              existing.name = (msg.name || existing.name).trim().slice(0, 14);
+              const nameRes = validatePlayerName(msg.name, existing.name);
+              existing.name = nameRes.value;
               if (typeof msg.avatarIdx === 'number') existing.avatarIdx = msg.avatarIdx;
+              if (msg.emoji) {
+                const emRes = validateEmojiInput(msg.emoji, existing.emoji || getAvatarPreset(existing.avatarIdx).emoji);
+                existing.emoji = emRes.value;
+              }
             }
             const gp = GameState.players.find(p => p.token === msg.token);
             if (gp) gp.connected = true;
-            const avEx = AVATAR_PRESETS[(existing.avatarIdx || 0) % AVATAR_PRESETS.length];
+            const avEx = getPlayerAvatar(existing);
             this.updateHostConnectionStatus(`Joueur connecté : ${avEx.emoji} ${existing.name}`, 'connected');
             if (inGame) {
               adapter.send(this.buildGameStatePayload(existing.id, null));
@@ -2891,11 +3118,15 @@
             return;
           }
 
+          const avIdx = typeof msg.avatarIdx === 'number' ? msg.avatarIdx : (this.lobbyPeers.length % AVATAR_PRESETS.length);
+          const nameRes = validatePlayerName(msg.name, `Joueur ${this.lobbyPeers.length + 1}`);
+          const emRes = validateEmojiInput(msg.emoji, getAvatarPreset(avIdx).emoji);
           const newPeer = {
             id: this.lobbyPeers.length,
             token: msg.token,
-            name: (msg.name || `Joueur ${this.lobbyPeers.length + 1}`).trim().slice(0, 14),
-            avatarIdx: typeof msg.avatarIdx === 'number' ? msg.avatarIdx : (this.lobbyPeers.length % AVATAR_PRESETS.length),
+            name: nameRes.value,
+            emoji: emRes.value,
+            avatarIdx: avIdx,
             isHost: false,
             connected: true,
             adapter,
@@ -2905,11 +3136,40 @@
           this.lobbyPeers.push(newPeer);
           SoundEngine.init();
           SoundEngine.playCross(this.lobbyPeers.length);
-          const av = AVATAR_PRESETS[newPeer.avatarIdx % AVATAR_PRESETS.length];
+          const av = getPlayerAvatar(newPeer);
           this.updateHostConnectionStatus(`Joueur connecté : ${av.emoji} ${newPeer.name}`, 'connected');
           showToast(`🎉 ${av.emoji} ${newPeer.name} a rejoint la partie !`, 1900);
           this.broadcastLobbyState();
           this.renderLobbyLists();
+          return;
+        }
+
+        if (msg.type === 'PROFILE_UPDATE') {
+          const lobbySender = this.lobbyPeers.find(p => (msg.token && p.token === msg.token) || (typeof msg.playerId === 'number' && p.id === msg.playerId));
+          const inGame = GameState.mode === 'MULTI_HOST' && !document.getElementById('game-screen').classList.contains('hidden');
+          if (!lobbySender) return;
+          const nameRes = validatePlayerName(msg.name, lobbySender.name);
+          const emRes = validateEmojiInput(msg.emoji, lobbySender.emoji || getAvatarPreset(lobbySender.avatarIdx).emoji);
+          const nextAvatarIdx = ProfileStore.resolveAvatarIdxForEmoji(emRes.value, typeof msg.avatarIdx === 'number' ? msg.avatarIdx : lobbySender.avatarIdx);
+          const outMsg = buildProfileUpdateMessage({
+            playerId: lobbySender.id,
+            token: null,
+            name: nameRes.value,
+            emoji: emRes.value,
+            avatarIdx: nextAvatarIdx
+          });
+          lobbySender.name = outMsg.name;
+          lobbySender.emoji = outMsg.emoji;
+          lobbySender.avatarIdx = outMsg.avatarIdx;
+
+          if (inGame) {
+            applyProfileUpdateToGame(outMsg, { showToastOnChange: true });
+            this.broadcast(outMsg);
+            renderAll();
+          } else {
+            this.broadcastLobbyState();
+            this.renderLobbyLists();
+          }
           return;
         }
 
@@ -2988,6 +3248,12 @@
           return;
         }
 
+        if (msg.type === 'PROFILE_UPDATE') {
+          applyProfileUpdateToGame(msg, { showToastOnChange: msg.playerId !== this.myPlayerId });
+          renderAll();
+          return;
+        }
+
         if (msg.type === 'GAME_STATE') {
           if (this.transport === 'WIFI') {
             if (this.connectTransitionTimer !== null) {
@@ -3022,6 +3288,7 @@
           id: this.lobbyPeers.length,
           token: `bot_${Date.now().toString(36)}_${this.lobbyPeers.length}`,
           name,
+          emoji: getAvatarPreset(avatarIdx).emoji,
           avatarIdx,
           isHost: false,
           isBot: true,
@@ -3050,6 +3317,7 @@
         const publicPlayers = this.lobbyPeers.map(p => ({
           id: p.id,
           name: p.name,
+          emoji: p.emoji || getAvatarPreset(p.avatarIdx).emoji,
           avatarIdx: p.avatarIdx,
           isHost: p.isHost,
           isBot: Boolean(p.isBot),
@@ -3077,6 +3345,7 @@
           players: GameState.players.map(p => ({
             id: p.id,
             name: p.name,
+            emoji: p.emoji || getAvatarPreset(p.avatarIdx).emoji,
             avatarIdx: p.avatarIdx,
             isBot: Boolean(p.isBot),
             botLevel: p.botLevel || 'medium',
@@ -3093,6 +3362,7 @@
           activeCrossedInPhase1: GameState.activeCrossedInPhase1,
           phase2Pick: GameState.phase2Pick,
           victoryReason: GameState.victoryReason,
+          journal: GameState.journal.slice(-40),
           event
         };
       },
@@ -3110,13 +3380,14 @@
         const isHost = this.role === 'HOST';
         const levelLabel = (lvl) => (AI_LEVELS.find(l => l.key === lvl) || AI_LEVELS[1]).label;
         const html = this.lobbyPeers.map(p => {
-          const av = AVATAR_PRESETS[(p.avatarIdx || 0) % AVATAR_PRESETS.length];
+          const av = getPlayerAvatar(p);
+          const displayName = formatPlayerDisplayName(p, this.lobbyPeers);
           return `
             <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-800/85 border border-white/10">
               <div class="flex items-center gap-2.5 min-w-0">
                 <span class="w-8 h-8 rounded-lg ${av.bg} border text-lg flex items-center justify-center leading-none shrink-0">${av.emoji}</span>
                 <div class="font-bold text-sm text-white flex items-center gap-1.5 truncate">
-                  <span class="truncate">${escapeHtml(p.name)}</span>
+                  <span class="truncate">${escapeHtml(displayName)}</span>
                   ${p.isHost ? '<span class="px-1.5 py-0.5 rounded text-[9px] uppercase bg-amber-400/20 text-amber-300 border border-amber-400/30">Hôte</span>' : ''}
                   ${p.isBot ? `<span class="px-1.5 py-0.5 rounded text-[9px] uppercase bg-violet-400/20 text-violet-300 border border-violet-400/35">IA • ${levelLabel(p.botLevel)}</span>` : ''}
                 </div>
@@ -3215,19 +3486,19 @@
       count: 2,
       aiSpeed: 'normal', // 'normal' | 'fast'
       players: [
-        { name: DEFAULT_NAMES[0], avatarIdx: 0, isBot: false, botLevel: 'medium' },
-        { name: DEFAULT_NAMES[1], avatarIdx: 1, isBot: false, botLevel: 'medium' },
-        { name: DEFAULT_NAMES[2], avatarIdx: 2, isBot: false, botLevel: 'medium' },
-        { name: DEFAULT_NAMES[3], avatarIdx: 3, isBot: false, botLevel: 'medium' },
-        { name: DEFAULT_NAMES[4], avatarIdx: 4, isBot: false, botLevel: 'medium' }
+        { name: DEFAULT_NAMES[0], emoji: AVATAR_PRESETS[0].emoji, avatarIdx: 0, isBot: false, botLevel: 'medium' },
+        { name: DEFAULT_NAMES[1], emoji: AVATAR_PRESETS[1].emoji, avatarIdx: 1, isBot: false, botLevel: 'medium' },
+        { name: DEFAULT_NAMES[2], emoji: AVATAR_PRESETS[2].emoji, avatarIdx: 2, isBot: false, botLevel: 'medium' },
+        { name: DEFAULT_NAMES[3], emoji: AVATAR_PRESETS[3].emoji, avatarIdx: 3, isBot: false, botLevel: 'medium' },
+        { name: DEFAULT_NAMES[4], emoji: AVATAR_PRESETS[4].emoji, avatarIdx: 4, isBot: false, botLevel: 'medium' }
       ],
-      wifiProfile: { name: DEFAULT_NAMES[0], avatarIdx: 0 },
-      offlineProfile: { name: DEFAULT_NAMES[1], avatarIdx: 2 }
+      wifiProfile: { name: DEFAULT_NAMES[0], emoji: AVATAR_PRESETS[0].emoji, avatarIdx: 0 },
+      offlineProfile: { name: DEFAULT_NAMES[0], emoji: AVATAR_PRESETS[0].emoji, avatarIdx: 0 }
     };
 
     const GameState = {
       mode: 'LOCAL',           // 'LOCAL' | 'MULTI_HOST' | 'MULTI_GUEST'
-      players: [],             // { id, name, avatarIdx, isBot, botLevel, rows, locks, penalties, token?, connected? }
+      players: [],             // { id, name, emoji, avatarIdx, isBot, botLevel, rows, locks, penalties, token?, connected? }
       activePlayerIdx: 0,
       viewingPlayerIdx: 0,
       phase: 'ROLL',           // 'ROLL' | 'ROLLING' | 'PHASE_1' | 'PHASE_2' | 'GAME_OVER'
@@ -3244,18 +3515,45 @@
       selectedWhiteDieForP2: null, // 'white1' | 'white2' | null (aide tactile optionnelle Action 2)
       victoryReason: '',
       lastAnimatedKey: null,
-      aiRng: null
+      aiRng: null,
+      journal: [],
+      journalExpanded: false
     };
 
     function getAvatarPreset(avatarIdx) {
-      return AVATAR_PRESETS[(avatarIdx || 0) % AVATAR_PRESETS.length];
+      return AVATAR_PRESETS[Math.abs(Number(avatarIdx) || 0) % AVATAR_PRESETS.length];
+    }
+
+    function getPlayerAvatar(playerOrProfile) {
+      const preset = getAvatarPreset(playerOrProfile && playerOrProfile.avatarIdx);
+      const customEmoji = playerOrProfile && typeof playerOrProfile.emoji === 'string' && playerOrProfile.emoji.trim()
+        ? playerOrProfile.emoji.trim()
+        : '';
+      return {
+        emoji: customEmoji || preset.emoji,
+        bg: preset.bg
+      };
+    }
+
+    function formatPlayerDisplayName(player, players = GameState.players) {
+      if (!player) return '';
+      const base = String(player.name || '').trim() || `Joueur ${(player.id || 0) + 1}`;
+      const norm = base.toLowerCase();
+      const dupCount = (players || []).filter(p => p && String(p.name || '').trim().toLowerCase() === norm).length;
+      if (dupCount > 1 && typeof player.id === 'number') {
+        return `${base} #${player.id + 1}`;
+      }
+      return base;
     }
 
     function createPlayerData(id, name, avatarIdx, token = null, opts = {}) {
+      const safeIdx = Math.abs(Number(avatarIdx) || 0) % AVATAR_PRESETS.length;
+      const emRes = validateEmojiInput(opts.emoji, getAvatarPreset(safeIdx).emoji);
       return {
         id,
-        name: name.trim() || `Joueur ${id + 1}`,
-        avatarIdx: avatarIdx % AVATAR_PRESETS.length,
+        name: validatePlayerName(name, `Joueur ${id + 1}`).value,
+        emoji: emRes.value,
+        avatarIdx: safeIdx,
         isBot: Boolean(opts.isBot),
         botLevel: normalizeDifficulty(opts.botLevel || 'medium'),
         token,
@@ -3264,6 +3562,69 @@
         locks: { red: false, yellow: false, green: false, blue: false },
         penalties: 0
       };
+    }
+
+    function addJournalEntry(entry) {
+      if (!Array.isArray(GameState.journal)) GameState.journal = [];
+      const item = {
+        id: `j_${Date.now().toString(36)}_${GameState.journal.length}`,
+        kind: entry.kind || 'INFO',
+        playerId: typeof entry.playerId === 'number' ? entry.playerId : null,
+        text: entry.text || '',
+        oldName: entry.oldName || '',
+        oldEmoji: entry.oldEmoji || ''
+      };
+      GameState.journal.push(item);
+      if (GameState.journal.length > 40) {
+        GameState.journal = GameState.journal.slice(-40);
+      }
+      return item;
+    }
+
+    function applyProfileUpdateToGame(msg, options = {}) {
+      if (!msg || typeof msg !== 'object') return null;
+      const player = (GameState.players || []).find(p =>
+        (typeof msg.playerId === 'number' && p.id === msg.playerId) ||
+        (msg.token && p.token === msg.token)
+      );
+      const peer = (NetManager.lobbyPeers || []).find(p =>
+        (typeof msg.playerId === 'number' && p.id === msg.playerId) ||
+        (msg.token && p.token === msg.token)
+      );
+      const target = player || peer;
+      if (!target) return null;
+
+      const oldName = target.name;
+      const oldEmoji = getPlayerAvatar(target).emoji;
+      const nameRes = validatePlayerName(msg.name, oldName);
+      const emRes = validateEmojiInput(msg.emoji, oldEmoji);
+      const nextAvatarIdx = ProfileStore.resolveAvatarIdxForEmoji(emRes.value, typeof msg.avatarIdx === 'number' ? msg.avatarIdx : target.avatarIdx);
+      const changed = oldName !== nameRes.value || oldEmoji !== emRes.value;
+
+      if (player) {
+        player.name = nameRes.value;
+        player.emoji = emRes.value;
+        player.avatarIdx = nextAvatarIdx;
+      }
+      if (peer) {
+        peer.name = nameRes.value;
+        peer.emoji = emRes.value;
+        peer.avatarIdx = nextAvatarIdx;
+      }
+
+      if (changed && player && GameState.players.length > 0) {
+        addJournalEntry({
+          kind: 'PROFILE',
+          playerId: player.id,
+          oldName,
+          oldEmoji,
+          text: `a changé de profil (avant : ${oldEmoji} ${oldName})`
+        });
+        if (options.showToastOnChange) {
+          showToast(`✏️ ${emRes.value} ${nameRes.value} (anciennement ${oldName})`, 2200);
+        }
+      }
+      return player || peer;
     }
 
     /* ============================================================
@@ -3657,6 +4018,7 @@
         NetManager.lobbyPeers.forEach((lp, idx) => {
           lp.id = idx;
           GameState.players.push(createPlayerData(idx, lp.name, lp.avatarIdx, lp.token, {
+            emoji: lp.emoji,
             isBot: lp.isBot,
             botLevel: lp.botLevel
           }));
@@ -3667,6 +4029,7 @@
         for (let i = 0; i < SetupState.count; i++) {
           const sp = SetupState.players[i];
           GameState.players.push(createPlayerData(i, sp.name, sp.avatarIdx, null, {
+            emoji: sp.emoji,
             isBot: i > 0 && Boolean(sp.isBot),
             botLevel: sp.botLevel
           }));
@@ -3686,17 +4049,20 @@
       GameState.activeCrossedInPhase1 = false;
       GameState.victoryReason = '';
       GameState.lastAnimatedKey = null;
+      GameState.journal = [];
 
       openGameArenaUI();
 
       const firstPlayer = GameState.players[GameState.activePlayerIdx];
-      const av = getAvatarPreset(firstPlayer.avatarIdx);
+      const av = getPlayerAvatar(firstPlayer);
+      const firstDisp = formatPlayerDisplayName(firstPlayer);
+      addJournalEntry({ kind: 'START', playerId: firstPlayer.id, text: 'commence la partie !' });
       if (mode === 'MULTI_HOST') {
-        NetManager.broadcastGameState({ kind: 'GAME_START', firstName: `${av.emoji} ${firstPlayer.name}` });
+        NetManager.broadcastGameState({ kind: 'GAME_START', firstName: `${av.emoji} ${firstDisp}` });
       }
 
       renderAll();
-      showToast(`🎲 Tirage au sort : ${av.emoji} ${firstPlayer.name} commence !`, 2600);
+      showToast(`🎲 Tirage au sort : ${av.emoji} ${firstDisp} commence !`, 2600);
       AIScheduler.schedule();
     }
 
@@ -3729,6 +4095,7 @@
       GameState.activeCrossedInPhase1 = Boolean(msg.activeCrossedInPhase1);
       GameState.phase2Pick = msg.phase2Pick || null;
       GameState.victoryReason = msg.victoryReason || '';
+      if (Array.isArray(msg.journal)) GameState.journal = msg.journal;
 
       if (wasHidden) {
         GameState.viewingPlayerIdx = NetManager.myPlayerId;
@@ -3761,8 +4128,8 @@
           triggerLockCelebration(ev.lockedNames || []);
         } else if (ev.kind === 'PHASE_2_START') {
           const ap = GameState.players[GameState.activePlayerIdx];
-          const av = getAvatarPreset(ap.avatarIdx);
-          showToast(`🎨 Action 2 : ${av.emoji} ${ap.name} (Blanc + Couleur)`, 2000);
+          const av = getPlayerAvatar(ap);
+          showToast(`🎨 Action 2 : ${av.emoji} ${formatPlayerDisplayName(ap)} (Blanc + Couleur)`, 2000);
         } else if (ev.kind === 'PENALTY') {
           SoundEngine.playPenalty();
           vibrate([50, 35, 70]);
@@ -3770,8 +4137,8 @@
         } else if (ev.kind === 'NEXT_TURN') {
           SoundEngine.playNext();
           const np = GameState.players[GameState.activePlayerIdx];
-          const av = getAvatarPreset(np.avatarIdx);
-          showToast(`🎲 Au tour de ${av.emoji} ${np.name} !`, 1800);
+          const av = getPlayerAvatar(np);
+          showToast(`🎲 Au tour de ${av.emoji} ${formatPlayerDisplayName(np)} !`, 1800);
         } else if (ev.kind === 'VICTORY') {
           showVictoryModal(GameState.victoryReason);
         }
@@ -3833,6 +4200,12 @@
       DiceArena3D.highlightDice('PHASE_1');
 
       const whiteSum = GameState.dice.white1 + GameState.dice.white2;
+      const roller = GameState.players[GameState.activePlayerIdx];
+      addJournalEntry({
+        kind: 'ROLL',
+        playerId: roller ? roller.id : null,
+        text: `lance les dés blancs = ${whiteSum} (${GameState.dice.white1}+${GameState.dice.white2})`
+      });
       if (GameState.mode === 'MULTI_HOST') {
         NetManager.broadcastGameState({ kind: 'PHASE_1_START' });
         showToast(`⚪ Action 1 : Dés blancs = ${whiteSum} (Tous ensemble !)`, 2200);
@@ -3950,6 +4323,11 @@
             player.locks[pick.row] = true;
             GameState.phase1PendingLocks.add(pick.row);
           }
+          addJournalEntry({
+            kind: 'CROSS',
+            playerId: player.id,
+            text: `coche ${rowDef.numbers[pick.idx]} (${rowDef.label})${pick.idx === 10 ? ' 🔒' : ''}`
+          });
           if (player.id === GameState.players[GameState.activePlayerIdx].id) {
             GameState.activeCrossedInPhase1 = true;
           }
@@ -4010,6 +4388,14 @@
           player.locks[row] = true;
           GameState.phase1PendingLocks.add(row);
         }
+        const rowDef = ROW_DEFS.find(r => r.key === row);
+        if (rowDef) {
+          addJournalEntry({
+            kind: 'CROSS',
+            playerId: player.id,
+            text: `coche ${rowDef.numbers[idx]} (${rowDef.label})${idx === 10 ? ' 🔒' : ''}`
+          });
+        }
         if (player.id === GameState.players[GameState.activePlayerIdx].id) {
           GameState.activeCrossedInPhase1 = true;
         }
@@ -4057,11 +4443,11 @@
       DiceArena3D.highlightDice('PHASE_2');
 
       const activeP = GameState.players[GameState.activePlayerIdx];
-      const av = getAvatarPreset(activeP.avatarIdx);
+      const av = getPlayerAvatar(activeP);
       if (GameState.mode === 'MULTI_HOST') {
         NetManager.broadcastGameState({ kind: 'PHASE_2_START' });
       }
-      showToast(`🎨 Action 2 : ${av.emoji} ${activeP.name} (Blanc + Couleur)`, 2000);
+      showToast(`🎨 Action 2 : ${av.emoji} ${formatPlayerDisplayName(activeP)} (Blanc + Couleur)`, 2000);
       renderAll(true);
       AIScheduler.schedule();
     }
@@ -4093,6 +4479,14 @@
           const def = ROW_DEFS.find(r => r.key === row);
           newlyLockedName = def ? def.label : row;
         }
+        const defP2 = ROW_DEFS.find(r => r.key === row);
+        if (defP2) {
+          addJournalEntry({
+            kind: 'CROSS',
+            playerId: activePlayer.id,
+            text: `coche ${defP2.numbers[idx]} (${defP2.label})${idx === 10 ? ' 🔒' : ''}`
+          });
+        }
         GameState.phase2Pick = null;
         GameState.localTempPick = null;
 
@@ -4110,6 +4504,11 @@
         activePlayer.penalties += 1;
         SoundEngine.playPenalty();
         vibrate([60, 40, 80]);
+        addJournalEntry({
+          kind: 'PENALTY',
+          playerId: activePlayer.id,
+          text: 'prend un coup manqué (-5 pts)'
+        });
 
         const card = document.getElementById('scorecard-card');
         card.classList.remove('animate-shake');
@@ -4122,16 +4521,16 @@
           showFloatingPopup(r.left + r.width / 2, r.top, '-5 pts 😬', '#fb7185', 'text-2xl');
         }
 
-        const av = getAvatarPreset(activePlayer.avatarIdx);
+        const av = getPlayerAvatar(activePlayer);
         if (GameState.mode === 'MULTI_HOST') {
-          NetManager.broadcastGameState({ kind: 'PENALTY', actorName: `${av.emoji} ${activePlayer.name}` });
+          NetManager.broadcastGameState({ kind: 'PENALTY', actorName: `${av.emoji} ${formatPlayerDisplayName(activePlayer)}` });
         }
 
         if (activePlayer.penalties >= 4) {
           AIScheduler.clear();
           GameState.phase = 'GAME_OVER';
           renderAll();
-          setTimeout(() => endGame(`${activePlayer.name} a atteint 4 coups manqués !`), 650);
+          setTimeout(() => endGame(`${formatPlayerDisplayName(activePlayer)} a atteint 4 coups manqués !`), 650);
           return;
         }
       }
@@ -4148,11 +4547,11 @@
 
       SoundEngine.playNext();
       const nextP = GameState.players[GameState.activePlayerIdx];
-      const nextAv = getAvatarPreset(nextP.avatarIdx);
+      const nextAv = getPlayerAvatar(nextP);
       if (GameState.mode === 'MULTI_HOST') {
         NetManager.broadcastGameState({ kind: 'NEXT_TURN' });
       }
-      showToast(`🎲 Au tour de ${nextAv.emoji} ${nextP.name} !`, 1800);
+      showToast(`🎲 Au tour de ${nextAv.emoji} ${formatPlayerDisplayName(nextP)} !`, 1800);
       renderAll(true);
       AIScheduler.schedule();
     }
@@ -4188,6 +4587,7 @@
       AIScheduler.clear();
       GameState.phase = 'GAME_OVER';
       GameState.victoryReason = reasonText;
+      addJournalEntry({ kind: 'VICTORY', playerId: null, text: `Fin de la partie : ${reasonText}` });
       DiceArena3D.highlightDice('ROLL');
       if (GameState.mode === 'MULTI_HOST') {
         NetManager.broadcastGameState({ kind: 'VICTORY' });
@@ -4218,19 +4618,19 @@
 
       document.getElementById('victory-reason').textContent = reasonText;
       document.getElementById('winner-banner').textContent = winners.length > 1
-        ? `Égalité ! ${winners.map(w => `${getAvatarPreset(w.player.avatarIdx).emoji} ${w.player.name}`).join(' & ')} (${topScore} pts)`
-        : `🎉 ${getAvatarPreset(winners[0].player.avatarIdx).emoji} ${winners[0].player.name} gagne avec ${topScore} pts !`;
+        ? `Égalité ! ${winners.map(w => `${getPlayerAvatar(w.player).emoji} ${formatPlayerDisplayName(w.player)}`).join(' & ')} (${topScore} pts)`
+        : `🎉 ${getPlayerAvatar(winners[0].player).emoji} ${formatPlayerDisplayName(winners[0].player)} gagne avec ${topScore} pts !`;
 
       document.getElementById('final-scoreboard').innerHTML = ranked.map((r, idx) => {
         const medal = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `#${idx + 1}`;
-        const av = getAvatarPreset(r.player.avatarIdx);
+        const av = getPlayerAvatar(r.player);
         return `
           <div class="p-3 rounded-2xl ${idx === 0 ? 'bg-amber-400/15 border border-amber-400/40' : 'bg-slate-800/80 border border-white/10'}">
             <div class="flex items-center justify-between mb-1.5">
               <div class="flex items-center gap-2 font-display font-bold text-base text-white">
                 <span>${medal}</span>
                 <span>${av.emoji}</span>
-                <span>${escapeHtml(r.player.name)}</span>
+                <span>${escapeHtml(formatPlayerDisplayName(r.player))}</span>
                 ${r.player.isBot ? '<span class="px-1.5 py-0.5 rounded text-[9px] uppercase bg-violet-400/20 text-violet-300 border border-violet-400/35">IA</span>' : ''}
               </div>
               <div class="font-display font-bold text-xl ${idx === 0 ? 'text-amber-300' : 'text-white'}">${r.total} pts</div>
@@ -4419,8 +4819,15 @@
         }
       });
 
+      // Profil bouton global
+      const myProfAv = getPlayerAvatar(SetupState.wifiProfile);
+      const setupProfEmoji = document.getElementById('setup-profile-emoji');
+      if (setupProfEmoji) setupProfEmoji.textContent = myProfAv.emoji;
+      const setupProfLabel = document.getElementById('setup-profile-label');
+      if (setupProfLabel) setupProfLabel.textContent = SetupState.wifiProfile.name ? `Profil (${SetupState.wifiProfile.name})` : 'Mon profil';
+
       // Profil Wi-Fi
-      const wAv = getAvatarPreset(SetupState.wifiProfile.avatarIdx);
+      const wAv = getPlayerAvatar(SetupState.wifiProfile);
       const wAvBtn = document.getElementById('wifi-avatar-btn');
       wAvBtn.className = `btn-3d w-11 h-11 rounded-xl ${wAv.bg} border text-2xl flex items-center justify-center shrink-0`;
       wAvBtn.textContent = wAv.emoji;
@@ -4428,7 +4835,7 @@
       if (document.activeElement !== wInp) wInp.value = SetupState.wifiProfile.name;
 
       // Profil Hors-Ligne
-      const oAv = getAvatarPreset(SetupState.offlineProfile.avatarIdx);
+      const oAv = getPlayerAvatar(SetupState.offlineProfile);
       const oAvBtn = document.getElementById('offline-avatar-btn');
       oAvBtn.className = `btn-3d w-11 h-11 rounded-xl ${oAv.bg} border text-2xl flex items-center justify-center shrink-0`;
       oAvBtn.textContent = oAv.emoji;
@@ -4449,7 +4856,7 @@
       for (let i = 0; i < SetupState.count; i++) {
         const p = SetupState.players[i];
         if (i > 0 && p.isBot) hasAnyBot = true;
-        const av = getAvatarPreset(p.avatarIdx);
+        const av = getPlayerAvatar(p);
         const row = document.createElement('div');
         row.className = 'flex flex-col gap-1.5 bg-slate-800/80 border border-white/10 rounded-2xl p-2';
         row.innerHTML = `
@@ -4501,14 +4908,37 @@
       list.querySelectorAll('.avatar-cycle-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const idx = Number(btn.dataset.idx);
-          SetupState.players[idx].avatarIdx = (SetupState.players[idx].avatarIdx + 1) % AVATAR_PRESETS.length;
+          const nextIdx = (SetupState.players[idx].avatarIdx + 1) % AVATAR_PRESETS.length;
+          SetupState.players[idx].avatarIdx = nextIdx;
+          SetupState.players[idx].emoji = getAvatarPreset(nextIdx).emoji;
+          if (idx === 0) {
+            applyDeviceProfileToSetup({
+              name: SetupState.players[0].name,
+              emoji: SetupState.players[0].emoji,
+              avatarIdx: nextIdx
+            }, true);
+          }
           renderSetupScreen();
         });
       });
 
       list.querySelectorAll('.player-name-input').forEach(inp => {
         inp.addEventListener('input', (e) => {
-          SetupState.players[Number(inp.dataset.idx)].name = e.target.value;
+          const idx = Number(inp.dataset.idx);
+          SetupState.players[idx].name = e.target.value;
+        });
+        inp.addEventListener('change', (e) => {
+          const idx = Number(inp.dataset.idx);
+          if (idx === 0) {
+            const res = validatePlayerName(e.target.value, SetupState.wifiProfile.name || DEFAULT_NAMES[0]);
+            e.target.value = res.value;
+            applyDeviceProfileToSetup({
+              name: res.value,
+              emoji: SetupState.players[0].emoji || getAvatarPreset(SetupState.players[0].avatarIdx).emoji,
+              avatarIdx: SetupState.players[0].avatarIdx
+            }, true);
+            renderSetupScreen();
+          }
         });
       });
 
@@ -4542,10 +4972,53 @@
       renderHeaderAndPlayersStrip();
       renderDiceSummaryAndPhase();
       renderScorecard(animateSheet);
+      renderGameJournal();
       renderActionDock();
     }
 
+    function renderGameJournal() {
+      const listEl = document.getElementById('game-journal-list');
+      const countEl = document.getElementById('game-journal-count');
+      const toggleBtn = document.getElementById('btn-toggle-journal');
+      if (!listEl || !countEl) return;
+
+      const entries = Array.isArray(GameState.journal) ? GameState.journal : [];
+      countEl.textContent = String(entries.length);
+      if (toggleBtn) {
+        toggleBtn.textContent = GameState.journalExpanded ? 'Réduire' : 'Tout voir';
+      }
+      listEl.className = GameState.journalExpanded
+        ? 'space-y-1 text-[11px] text-slate-300 max-h-56 overflow-y-auto pr-1'
+        : 'space-y-1 text-[11px] text-slate-300 max-h-24 overflow-y-auto pr-1';
+
+      if (entries.length === 0) {
+        listEl.innerHTML = '<div class="text-slate-500 italic">Aucun événement pour le moment.</div>';
+        return;
+      }
+
+      const visible = GameState.journalExpanded ? entries : entries.slice(-4);
+      listEl.innerHTML = visible.map(entry => {
+        if (typeof entry.playerId === 'number') {
+          const p = GameState.players.find(pl => pl.id === entry.playerId);
+          if (p) {
+            const av = getPlayerAvatar(p);
+            const disp = formatPlayerDisplayName(p);
+            const cls = entry.kind === 'PROFILE' ? 'text-sky-300' : entry.kind === 'PENALTY' ? 'text-rose-300' : 'text-slate-300';
+            return `<div class="${cls} leading-snug"><span class="font-bold text-white">${escapeHtml(av.emoji)} ${escapeHtml(disp)}</span> ${escapeHtml(entry.text)}</div>`;
+          }
+        }
+        return `<div class="text-amber-300 font-semibold leading-snug">🏁 ${escapeHtml(entry.text)}</div>`;
+      }).join('');
+      listEl.scrollTop = listEl.scrollHeight;
+    }
+
     function renderHeaderAndPlayersStrip() {
+      const myPlayer = GameState.players.find(p => p.id === (NetManager.isMulti() ? NetManager.myPlayerId : 0)) || GameState.players[0];
+      const headerEmojiEl = document.getElementById('header-profile-emoji');
+      if (headerEmojiEl && myPlayer) {
+        headerEmojiEl.textContent = getPlayerAvatar(myPlayer).emoji;
+      }
+
       const locks = getLockedCount();
       const lockBadge = document.getElementById('locks-counter-badge');
       lockBadge.textContent = `${locks > 0 ? '🔒' : '🔓'} ${locks}/2 clôture${locks > 1 ? 's' : ''}`;
@@ -4577,7 +5050,8 @@
         const isMe = NetManager.isMulti() && p.id === NetManager.myPlayerId;
         const tempPick = isViewing ? getCurrentTempPick() : null;
         const score = getTotalScore(p, tempPick);
-        const av = getAvatarPreset(p.avatarIdx);
+        const av = getPlayerAvatar(p);
+        const dispName = formatPlayerDisplayName(p);
 
         let statusDot = '';
         if (NetManager.isMulti() && p.connected === false) {
@@ -4601,7 +5075,7 @@
             <span class="w-6 h-6 rounded-lg ${av.bg} border text-sm flex items-center justify-center leading-none">${av.emoji}</span>
             <div class="text-left leading-tight">
               <div class="text-[11px] font-bold text-white max-w-[92px] truncate flex items-center gap-1">
-                <span class="truncate">${escapeHtml(p.name)}${isMe ? ' (Moi)' : ''}</span>
+                <span class="truncate">${escapeHtml(dispName)}${isMe ? ' (Moi)' : ''}</span>
                 ${p.isBot ? '<span class="px-1 rounded text-[8px] uppercase bg-violet-400/25 text-violet-200 border border-violet-400/40 shrink-0">IA</span>' : ''}
               </div>
               <div class="text-[10px] font-bold text-amber-300">${score} pts</div>
@@ -4639,8 +5113,9 @@
       const rollOverlay = document.getElementById('roll-tap-overlay');
       const isMyTurnToRoll = !activeP.isBot && (!NetManager.isMulti() || activeP.id === NetManager.myPlayerId);
 
+      const activeDisp = formatPlayerDisplayName(activeP);
       if (GameState.phase === 'ROLL') {
-        pillText.textContent = `Tour de ${activeP.name} • À lancer`;
+        pillText.textContent = `Tour de ${activeDisp} • À lancer`;
         rollOverlay.classList.toggle('hidden', !isMyTurnToRoll);
       } else if (GameState.phase === 'ROLLING') {
         pillText.textContent = `Les dés roulent...`;
@@ -4649,7 +5124,7 @@
         pillText.textContent = NetManager.isMulti() ? `Action 1 • Dés blancs (Simultané)` : `Action 1 • Dés blancs (Tous)`;
         rollOverlay.classList.add('hidden');
       } else if (GameState.phase === 'PHASE_2') {
-        pillText.textContent = `Action 2 • ${activeP.name} (Blanc + Couleur)`;
+        pillText.textContent = `Action 2 • ${activeDisp} (Blanc + Couleur)`;
         rollOverlay.classList.add('hidden');
       } else {
         pillText.textContent = `Partie terminée`;
@@ -4732,7 +5207,9 @@
       const isPeekingOther = NetManager.isMulti() && player.id !== NetManager.myPlayerId;
       const tempPick = getCurrentTempPick();
       const validMap = getValidCellsForCurrentPhase(player);
-      const av = getAvatarPreset(player.avatarIdx);
+      const av = getPlayerAvatar(player);
+      const playerDisp = formatPlayerDisplayName(player);
+      const activeDisp = formatPlayerDisplayName(activePlayer);
 
       if (animateSheet) {
         const card = document.getElementById('scorecard-card');
@@ -4745,7 +5222,7 @@
       const sheetAvEl = document.getElementById('sheet-avatar');
       sheetAvEl.className = `w-9 h-9 rounded-xl ${av.bg} border flex items-center justify-center text-xl leading-none shrink-0`;
       sheetAvEl.textContent = av.emoji;
-      document.getElementById('sheet-player-name').textContent = player.name;
+      document.getElementById('sheet-player-name').textContent = playerDisp;
 
       const roleBadge = document.getElementById('sheet-role-badge');
       if (player.isBot) {
@@ -4767,7 +5244,7 @@
       if (isPeekingOther) {
         instr.textContent = `Score actuel : ${getTotalScore(player, tempPick)} pts (consultation)`;
       } else if (GameState.phase === 'ROLL') {
-        instr.textContent = isViewingActive ? 'Touchez « Lancer les dés » pour jouer !' : `En attente du lancer de ${activePlayer.name}...`;
+        instr.textContent = isViewingActive ? 'Touchez « Lancer les dés » pour jouer !' : `En attente du lancer de ${activeDisp}...`;
       } else if (GameState.phase === 'ROLLING') {
         instr.textContent = 'Croisez les doigts !';
       } else if (GameState.phase === 'PHASE_1') {
@@ -4784,7 +5261,7 @@
         }
       } else if (GameState.phase === 'PHASE_2') {
         if (!isViewingActive) {
-          instr.textContent = `${activePlayer.name} joue l'Action 2 (Blanc + Couleur)...`;
+          instr.textContent = `${activeDisp} joue l'Action 2 (Blanc + Couleur)...`;
         } else if (tempPick) {
           instr.textContent = `Choix prêt ! Validez pour terminer votre tour.`;
         } else if (validMap.size > 0) {
@@ -4912,26 +5389,27 @@
       const viewingPlayer = GameState.players[GameState.viewingPlayerIdx];
       const isMulti = NetManager.isMulti();
       const isMyTurn = !isMulti || activePlayer.id === NetManager.myPlayerId;
-      const activeAv = getAvatarPreset(activePlayer.avatarIdx);
+      const activeAv = getPlayerAvatar(activePlayer);
+      const activeDisp = formatPlayerDisplayName(activePlayer);
 
       if (GameState.phase === 'ROLL') {
         if (activePlayer.isBot) {
           dock.innerHTML = `
             <button type="button" disabled class="btn-3d btn-slate w-full py-3.5 sm:py-4 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2">
-              <span>🤖</span> ${activeAv.emoji} ${escapeHtml(activePlayer.name)} (IA) prépare son lancer...
+              <span>🤖</span> ${activeAv.emoji} ${escapeHtml(activeDisp)} (IA) prépare son lancer...
             </button>
           `;
         } else if (isMyTurn) {
           dock.innerHTML = `
             <button id="dock-btn-roll" type="button" class="btn-3d btn-gold w-full py-3.5 sm:py-4 rounded-2xl font-display font-bold text-lg sm:text-xl flex items-center justify-center gap-2">
-              <span>🎲</span> LANCER LES DÉS${!isMulti ? ` (${escapeHtml(activePlayer.name)})` : ' !'}
+              <span>🎲</span> LANCER LES DÉS${!isMulti ? ` (${escapeHtml(activeDisp)})` : ' !'}
             </button>
           `;
           document.getElementById('dock-btn-roll').addEventListener('click', () => triggerDiceRoll(false));
         } else {
           dock.innerHTML = `
             <button type="button" disabled class="btn-3d btn-slate w-full py-3.5 sm:py-4 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2">
-              <span>⏳</span> Au tour de ${activeAv.emoji} ${escapeHtml(activePlayer.name)} de lancer...
+              <span>⏳</span> Au tour de ${activeAv.emoji} ${escapeHtml(activeDisp)} de lancer...
             </button>
           `;
         }
@@ -5004,11 +5482,12 @@
         }
 
         const rec = GameState.phase1Done[viewingPlayer.id];
+        const viewingDisp = formatPlayerDisplayName(viewingPlayer);
         if (viewingPlayer.isBot) {
-          const vpAv = getAvatarPreset(viewingPlayer.avatarIdx);
+          const vpAv = getPlayerAvatar(viewingPlayer);
           dock.innerHTML = `
             <button type="button" disabled class="btn-3d btn-slate w-full py-3.5 rounded-2xl font-display font-bold text-base flex items-center justify-center gap-2">
-              <span>🤖</span> ${vpAv.emoji} ${escapeHtml(viewingPlayer.name)} (IA) évalue les dés blancs...
+              <span>🤖</span> ${vpAv.emoji} ${escapeHtml(viewingDisp)} (IA) évalue les dés blancs...
             </button>
           `;
           return;
@@ -5025,7 +5504,7 @@
             </button>
           ` : `
             <button id="dock-btn-confirm-p1" type="button" class="btn-3d btn-slate w-full py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg">
-              ⏭️ Passer (${escapeHtml(viewingPlayer.name)}) • ${nextLabel}
+              ⏭️ Passer (${escapeHtml(viewingDisp)}) • ${nextLabel}
             </button>
           `}
         `;
@@ -5043,7 +5522,7 @@
         if (activePlayer.isBot || (isMulti && !isMyTurn)) {
           dock.innerHTML = `
             <button type="button" disabled class="btn-3d btn-slate w-full py-3.5 rounded-2xl font-display font-bold text-base">
-              ${activePlayer.isBot ? '🤖' : '🎨'} ${activeAv.emoji} ${escapeHtml(activePlayer.name)}${activePlayer.isBot ? ' (IA)' : ''} joue Blanc + Couleur...
+              ${activePlayer.isBot ? '🤖' : '🎨'} ${activeAv.emoji} ${escapeHtml(activeDisp)}${activePlayer.isBot ? ' (IA)' : ''} joue Blanc + Couleur...
             </button>
           `;
           return;
@@ -5121,6 +5600,200 @@
       document.getElementById('paste-code-modal').classList.remove('hidden');
     }
 
+    function applyDeviceProfileToSetup(profile, persist = true) {
+      const def = ProfileStore.getDefault();
+      const nameRes = validatePlayerName(profile && profile.name, def.name);
+      const emRes = validateEmojiInput(profile && profile.emoji, def.emoji);
+      const avatarIdx = ProfileStore.resolveAvatarIdxForEmoji(emRes.value, profile && profile.avatarIdx);
+      const clean = { name: nameRes.value, emoji: emRes.value, avatarIdx };
+
+      SetupState.players[0].name = clean.name;
+      SetupState.players[0].emoji = clean.emoji;
+      SetupState.players[0].avatarIdx = clean.avatarIdx;
+      SetupState.wifiProfile = { ...clean };
+      SetupState.offlineProfile = { ...clean };
+
+      if (persist) {
+        ProfileStore.save(clean);
+      }
+      return clean;
+    }
+
+    function initProfileFromStorage() {
+      const loaded = ProfileStore.load();
+      applyDeviceProfileToSetup(loaded, false);
+      return loaded;
+    }
+
+    function getCurrentDeviceProfile() {
+      const inGame = !document.getElementById('game-screen').classList.contains('hidden') && GameState.players.length > 0;
+      if (inGame) {
+        const myId = NetManager.isMulti() ? NetManager.myPlayerId : 0;
+        const p = GameState.players.find(pl => pl.id === myId) || GameState.players[0];
+        if (p) {
+          return {
+            name: p.name,
+            emoji: getPlayerAvatar(p).emoji,
+            avatarIdx: p.avatarIdx
+          };
+        }
+      }
+      return {
+        name: SetupState.wifiProfile.name || DEFAULT_NAMES[0],
+        emoji: getPlayerAvatar(SetupState.wifiProfile).emoji,
+        avatarIdx: SetupState.wifiProfile.avatarIdx
+      };
+    }
+
+    function syncMyProfileChange(profileInput) {
+      const saved = applyDeviceProfileToSetup(profileInput, true);
+      const inGame = !document.getElementById('game-screen').classList.contains('hidden') && GameState.players.length > 0;
+
+      if (inGame) {
+        const myId = NetManager.isMulti() ? NetManager.myPlayerId : 0;
+        const msg = buildProfileUpdateMessage({
+          playerId: myId,
+          token: NetManager.isMulti() ? NetManager.getToken() : null,
+          name: saved.name,
+          emoji: saved.emoji,
+          avatarIdx: saved.avatarIdx
+        });
+        applyProfileUpdateToGame(msg, { showToastOnChange: false });
+
+        if (GameState.mode === 'MULTI_HOST') {
+          NetManager.broadcast(msg);
+        } else if (GameState.mode === 'MULTI_GUEST') {
+          NetManager.sendToHost(msg);
+        }
+        renderAll();
+      } else if (NetManager.role === 'HOST') {
+        const hostPeer = NetManager.lobbyPeers.find(p => p.isHost || p.id === 0);
+        if (hostPeer) {
+          hostPeer.name = saved.name;
+          hostPeer.emoji = saved.emoji;
+          hostPeer.avatarIdx = saved.avatarIdx;
+          NetManager.broadcastLobbyState();
+          NetManager.renderLobbyLists();
+        }
+      } else if (NetManager.role === 'GUEST') {
+        NetManager.sendToHost(buildProfileUpdateMessage({
+          playerId: NetManager.myPlayerId,
+          token: NetManager.getToken(),
+          name: saved.name,
+          emoji: saved.emoji,
+          avatarIdx: saved.avatarIdx
+        }));
+      }
+
+      renderSetupScreen();
+      return saved;
+    }
+
+    const ProfileModal = {
+      draftEmoji: AVATAR_PRESETS[0].emoji,
+      draftAvatarIdx: 0,
+      baseName: DEFAULT_NAMES[0],
+
+      open() {
+        const cur = getCurrentDeviceProfile();
+        this.baseName = cur.name;
+        this.draftEmoji = cur.emoji;
+        this.draftAvatarIdx = cur.avatarIdx;
+
+        const nameInput = document.getElementById('profile-name-input');
+        const emojiInput = document.getElementById('profile-emoji-input');
+        nameInput.value = cur.name;
+        emojiInput.value = cur.emoji;
+
+        document.getElementById('profile-name-error').classList.add('hidden');
+        document.getElementById('profile-emoji-error').classList.add('hidden');
+        document.getElementById('profile-modal-subtitle').textContent = ProfileStore.safeGetStorage()
+          ? 'Enregistré sur cet appareil'
+          : 'Stockage local indisponible (session active)';
+
+        this.renderGrid();
+        this.updatePreview();
+        document.getElementById('profile-modal').classList.remove('hidden');
+      },
+
+      close() {
+        document.getElementById('profile-modal').classList.add('hidden');
+      },
+
+      renderGrid() {
+        const grid = document.getElementById('profile-emoji-grid');
+        grid.innerHTML = QUICK_EMOJI_CHOICES.map(em => {
+          const active = em === this.draftEmoji;
+          return `
+            <button type="button" data-emoji="${em}" class="profile-emoji-btn h-9 rounded-xl text-xl flex items-center justify-center border transition-all ${
+              active
+                ? 'bg-sky-500/30 border-sky-300 scale-105 shadow'
+                : 'bg-slate-950/75 border-white/10 hover:border-white/30'
+            }">${em}</button>
+          `;
+        }).join('');
+
+        grid.querySelectorAll('.profile-emoji-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            this.draftEmoji = btn.dataset.emoji;
+            this.draftAvatarIdx = ProfileStore.resolveAvatarIdxForEmoji(this.draftEmoji, this.draftAvatarIdx);
+            document.getElementById('profile-emoji-input').value = this.draftEmoji;
+            document.getElementById('profile-emoji-error').classList.add('hidden');
+            this.renderGrid();
+            this.updatePreview();
+          });
+        });
+      },
+
+      updatePreview() {
+        const nameInput = document.getElementById('profile-name-input');
+        const rawName = nameInput.value.trim();
+        const count = Array.from(nameInput.value).length;
+        document.getElementById('profile-name-counter').textContent = `${count}/${MAX_PLAYER_NAME_LENGTH}`;
+        document.getElementById('profile-preview-name').textContent = rawName || this.baseName;
+
+        const av = getAvatarPreset(this.draftAvatarIdx);
+        const avBox = document.getElementById('profile-preview-avatar');
+        avBox.className = `w-12 h-12 rounded-2xl ${av.bg} border text-3xl flex items-center justify-center shrink-0`;
+        avBox.textContent = this.draftEmoji;
+      },
+
+      save() {
+        const nameInput = document.getElementById('profile-name-input');
+        const emojiInput = document.getElementById('profile-emoji-input');
+        const nameErrEl = document.getElementById('profile-name-error');
+        const emojiErrEl = document.getElementById('profile-emoji-error');
+
+        const nameRes = validatePlayerName(nameInput.value, this.baseName);
+        if (!nameRes.valid) {
+          nameInput.value = nameRes.value;
+          nameErrEl.textContent = 'Nom vide refusé : votre nom actuel est conservé.';
+          nameErrEl.classList.remove('hidden');
+          this.updatePreview();
+          return;
+        }
+        nameErrEl.classList.add('hidden');
+
+        const emRes = validateEmojiInput(emojiInput.value, this.draftEmoji);
+        if (!emRes.valid) {
+          emojiErrEl.textContent = emRes.reason;
+          emojiErrEl.classList.remove('hidden');
+          return;
+        }
+        emojiErrEl.classList.add('hidden');
+
+        const nextAvatarIdx = ProfileStore.resolveAvatarIdxForEmoji(emRes.value, this.draftAvatarIdx);
+        const updated = syncMyProfileChange({
+          name: nameRes.value,
+          emoji: emRes.value,
+          avatarIdx: nextAvatarIdx
+        });
+        this.close();
+        SoundEngine.playNext();
+        showToast(`👤 Profil mis à jour : ${updated.emoji} ${updated.name}`, 1800);
+      }
+    };
+
     function bindAllEvents() {
       // Onglets des 3 Modes
       document.getElementById('tab-mode-local').addEventListener('click', () => {
@@ -5162,11 +5835,26 @@
         NetManager.addBotToLobby(lvl);
       });
       document.getElementById('wifi-avatar-btn').addEventListener('click', () => {
-        SetupState.wifiProfile.avatarIdx = (SetupState.wifiProfile.avatarIdx + 1) % AVATAR_PRESETS.length;
+        const nextIdx = (SetupState.wifiProfile.avatarIdx + 1) % AVATAR_PRESETS.length;
+        applyDeviceProfileToSetup({
+          name: SetupState.wifiProfile.name,
+          emoji: getAvatarPreset(nextIdx).emoji,
+          avatarIdx: nextIdx
+        }, true);
         renderSetupScreen();
       });
       document.getElementById('wifi-name-input').addEventListener('input', (e) => {
         SetupState.wifiProfile.name = e.target.value;
+      });
+      document.getElementById('wifi-name-input').addEventListener('change', (e) => {
+        const res = validatePlayerName(e.target.value, SetupState.players[0].name || DEFAULT_NAMES[0]);
+        e.target.value = res.value;
+        applyDeviceProfileToSetup({
+          name: res.value,
+          emoji: getPlayerAvatar(SetupState.wifiProfile).emoji,
+          avatarIdx: SetupState.wifiProfile.avatarIdx
+        }, true);
+        renderSetupScreen();
       });
       document.getElementById('btn-wifi-host').addEventListener('click', () => {
         SoundEngine.init();
@@ -5218,11 +5906,26 @@
 
       // Mode 3 : Multi Hors-Ligne (Double QR Code P2P)
       document.getElementById('offline-avatar-btn').addEventListener('click', () => {
-        SetupState.offlineProfile.avatarIdx = (SetupState.offlineProfile.avatarIdx + 1) % AVATAR_PRESETS.length;
+        const nextIdx = (SetupState.offlineProfile.avatarIdx + 1) % AVATAR_PRESETS.length;
+        applyDeviceProfileToSetup({
+          name: SetupState.offlineProfile.name,
+          emoji: getAvatarPreset(nextIdx).emoji,
+          avatarIdx: nextIdx
+        }, true);
         renderSetupScreen();
       });
       document.getElementById('offline-name-input').addEventListener('input', (e) => {
         SetupState.offlineProfile.name = e.target.value;
+      });
+      document.getElementById('offline-name-input').addEventListener('change', (e) => {
+        const res = validatePlayerName(e.target.value, SetupState.players[0].name || DEFAULT_NAMES[0]);
+        e.target.value = res.value;
+        applyDeviceProfileToSetup({
+          name: res.value,
+          emoji: getPlayerAvatar(SetupState.offlineProfile).emoji,
+          avatarIdx: SetupState.offlineProfile.avatarIdx
+        }, true);
+        renderSetupScreen();
       });
       document.getElementById('btn-offline-be-host').addEventListener('click', () => {
         SoundEngine.init();
@@ -5341,6 +6044,43 @@
         document.getElementById('confirm-modal').classList.add('hidden');
       });
       document.getElementById('btn-confirm-yes').addEventListener('click', returnToSetupScreen);
+
+      // Modale Mon profil & Journal de partie
+      document.getElementById('btn-open-profile-setup').addEventListener('click', () => ProfileModal.open());
+      document.getElementById('btn-open-profile-game').addEventListener('click', () => ProfileModal.open());
+      document.getElementById('btn-close-profile').addEventListener('click', () => ProfileModal.close());
+      document.getElementById('btn-cancel-profile').addEventListener('click', () => ProfileModal.close());
+      document.getElementById('btn-save-profile').addEventListener('click', () => ProfileModal.save());
+      document.getElementById('profile-name-input').addEventListener('input', () => {
+        document.getElementById('profile-name-error').classList.add('hidden');
+        ProfileModal.updatePreview();
+      });
+      document.getElementById('profile-name-input').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') ProfileModal.save();
+      });
+      document.getElementById('profile-emoji-input').addEventListener('input', (e) => {
+        const val = e.target.value.trim();
+        const errEl = document.getElementById('profile-emoji-error');
+        if (!val) {
+          errEl.classList.add('hidden');
+          return;
+        }
+        const res = validateEmojiInput(val, ProfileModal.draftEmoji);
+        if (res.valid) {
+          errEl.classList.add('hidden');
+          ProfileModal.draftEmoji = res.value;
+          ProfileModal.draftAvatarIdx = ProfileStore.resolveAvatarIdxForEmoji(res.value, ProfileModal.draftAvatarIdx);
+          ProfileModal.renderGrid();
+          ProfileModal.updatePreview();
+        } else {
+          errEl.textContent = res.reason;
+          errEl.classList.remove('hidden');
+        }
+      });
+      document.getElementById('btn-toggle-journal').addEventListener('click', () => {
+        GameState.journalExpanded = !GameState.journalExpanded;
+        renderGameJournal();
+      });
     }
 
     /* ============================================================
@@ -5652,6 +6392,7 @@
       if (window.__qwixx3dReady) return;
       window.__qwixx3dReady = true;
       FX.init();
+      initProfileFromStorage();
       renderSetupScreen();
       bindAllEvents();
       checkAutoJoinUrlParam();
