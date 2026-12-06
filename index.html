@@ -398,9 +398,69 @@
               <span>🔗</span> Rejoindre
             </button>
           </div>
+          <button id="btn-wifi-scan-qr" type="button" class="btn-3d btn-sky w-full py-3 rounded-2xl font-display font-bold text-base flex items-center justify-center gap-2">
+            <span>📷</span> Scanner le QR de l'hôte
+          </button>
           <p class="text-[11px] text-slate-400 text-center leading-snug">
             Utilise PeerJS pour se trouver en 1 seconde puis synchronise les dés 3D en WebRTC direct.
           </p>
+        </div>
+
+        <!-- Vue Appairage Wi-Fi (Machine à états & progression) -->
+        <div id="wifi-pairing-view" class="hidden space-y-3.5">
+          <div id="wifi-pairing-card" class="bg-slate-950/85 border border-sky-400/35 rounded-2xl p-4 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <span id="wifi-pairing-step-badge" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-sky-500/20 text-sky-300 border border-sky-400/30">
+                Appairage
+              </span>
+              <span id="wifi-pairing-room-badge" class="hidden px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-widest bg-amber-400/15 text-amber-300 border border-amber-400/30"></span>
+            </div>
+
+            <div class="flex items-center gap-3">
+              <div id="wifi-pairing-icon" class="w-11 h-11 rounded-2xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center shrink-0">
+                <svg class="w-6 h-6 text-sky-300 animate-spin" viewBox="0 0 24 24" fill="none">
+                  <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+                  <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
+                </svg>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div id="wifi-pairing-title" class="font-display font-bold text-base sm:text-lg text-white leading-tight">
+                  Connexion en cours…
+                </div>
+                <p id="wifi-pairing-detail" class="text-xs text-slate-300 mt-0.5 leading-snug">
+                  Établissement du canal WebRTC…
+                </p>
+              </div>
+            </div>
+
+            <!-- Barre de progression -->
+            <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden border border-white/10">
+              <div id="wifi-pairing-progress-bar" class="h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300" style="width: 20%"></div>
+            </div>
+
+            <!-- Jalons visuels -->
+            <div id="wifi-pairing-steps" class="grid grid-cols-4 gap-1 text-center text-[10px] font-bold">
+              <div data-step="scan" class="py-1 rounded-lg bg-slate-900 text-slate-400 border border-white/5">1. Scan</div>
+              <div data-step="decodage" class="py-1 rounded-lg bg-slate-900 text-slate-400 border border-white/5">2. QR lu</div>
+              <div data-step="negociation" class="py-1 rounded-lg bg-slate-900 text-slate-400 border border-white/5">3. WebRTC</div>
+              <div data-step="connecte" class="py-1 rounded-lg bg-slate-900 text-slate-400 border border-white/5">4. Prêt</div>
+            </div>
+          </div>
+
+          <div id="wifi-pairing-actions-active">
+            <button id="btn-wifi-pairing-cancel" type="button" class="btn-3d btn-slate w-full py-3 rounded-2xl font-bold text-sm">
+              ✕ Annuler la connexion
+            </button>
+          </div>
+
+          <div id="wifi-pairing-actions-error" class="hidden grid grid-cols-2 gap-2">
+            <button id="btn-wifi-pairing-back" type="button" class="btn-3d btn-slate py-3 rounded-2xl font-bold text-sm">
+              ← Retour
+            </button>
+            <button id="btn-wifi-pairing-retry" type="button" class="btn-3d btn-emerald py-3 rounded-2xl font-display font-bold text-base flex items-center justify-center gap-1.5">
+              <span>🔄</span> Réessayer
+            </button>
+          </div>
         </div>
 
         <!-- Salon Hôte Wi-Fi -->
@@ -423,6 +483,10 @@
             <div class="flex items-center justify-between mb-1.5">
               <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Joueurs connectés</span>
               <span id="wifi-host-count" class="text-xs font-bold text-emerald-400">1 / 5</span>
+            </div>
+            <div id="wifi-host-connection-status" class="mb-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-950/75 border border-white/10 text-slate-300 flex items-center gap-2">
+              <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
+              <span>En attente de joueurs…</span>
             </div>
             <div id="wifi-host-players" class="space-y-1.5"></div>
           </div>
@@ -1820,11 +1884,13 @@
       rafId: null,
       onDetected: null,
       onFallbackPaste: null,
+      onCancel: null,
 
-      async open({ title = '📷 Scanner le QR Code', onDetected, onFallbackPaste }) {
-        this.close();
+      async open({ title = '📷 Scanner le QR Code', onDetected, onFallbackPaste, onCancel = null }) {
+        this.close(false);
         this.onDetected = onDetected;
         this.onFallbackPaste = onFallbackPaste;
+        this.onCancel = onCancel;
 
         const modal = document.getElementById('qr-scanner-modal');
         const titleEl = document.getElementById('qr-scanner-title');
@@ -1871,7 +1937,7 @@
                 if (code && code.data) {
                   const raw = code.data.trim();
                   const cb = this.onDetected;
-                  this.close();
+                  this.close(false);
                   vibrate([25, 30, 40]);
                   if (cb) cb(raw);
                   return;
@@ -1886,7 +1952,7 @@
         }
       },
 
-      close() {
+      close(fromUser = false) {
         if (this.rafId) {
           cancelAnimationFrame(this.rafId);
           this.rafId = null;
@@ -1898,8 +1964,178 @@
         const video = document.getElementById('qr-video');
         if (video) video.srcObject = null;
         document.getElementById('qr-scanner-modal').classList.add('hidden');
+        const cancelCb = fromUser ? this.onCancel : null;
+        this.onCancel = null;
+        if (cancelCb) cancelCb();
       }
     };
+
+    /* ============================================================
+       5B. MACHINE À ÉTATS D'APPAIRAGE QR WI-FI (EXPLICITE)
+       ============================================================ */
+    const PAIRING_STATES = {
+      IDLE: 'idle',
+      SCAN: 'scan',
+      DECODING: 'decodage',
+      NEGOTIATING: 'negociation',
+      CONNECTED: 'connecte',
+      IN_GAME: 'partie',
+      ERROR: 'erreur'
+    };
+
+    const PAIRING_TRANSITIONS = {
+      idle: ['scan', 'decodage', 'erreur'],
+      scan: ['decodage', 'erreur', 'idle'],
+      decodage: ['negociation', 'erreur', 'idle'],
+      negociation: ['connecte', 'erreur', 'idle'],
+      connecte: ['partie', 'erreur', 'idle'],
+      partie: ['idle', 'erreur'],
+      erreur: ['scan', 'decodage', 'idle']
+    };
+
+    const PAIRING_NEGOTIATION_TIMEOUT_MS = 12000;
+
+    function extractWifiRoomCode(raw) {
+      const text = String(raw || '').trim();
+      if (!text) return null;
+      if (/^\d{4}$/.test(text)) return text;
+      const match = text.match(/[?&]room=(\d{4})(?:&|#|$)/i);
+      if (match) return match[1];
+      return null;
+    }
+
+    function createPairingMachine(options = {}) {
+      const timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : PAIRING_NEGOTIATION_TIMEOUT_MS;
+      const setTimer = options.setTimer || ((fn, ms) => setTimeout(fn, ms));
+      const clearTimer = options.clearTimer || ((id) => clearTimeout(id));
+      const onChange = options.onChange || (() => {});
+      const onCleanup = options.onCleanup || (() => {});
+
+      const machine = {
+        state: PAIRING_STATES.IDLE,
+        source: 'code',
+        roomCode: '',
+        errorMessage: '',
+        stepLabel: 'Prêt',
+        stepDetail: '',
+        progress: 0,
+        timeoutId: null,
+
+        clearTimeout() {
+          if (this.timeoutId !== null) {
+            clearTimer(this.timeoutId);
+            this.timeoutId = null;
+          }
+        },
+
+        canTransition(nextState) {
+          const allowed = PAIRING_TRANSITIONS[this.state] || [];
+          return allowed.includes(nextState);
+        },
+
+        getSnapshot() {
+          return {
+            state: this.state,
+            source: this.source,
+            roomCode: this.roomCode,
+            errorMessage: this.errorMessage,
+            stepLabel: this.stepLabel,
+            stepDetail: this.stepDetail,
+            progress: this.progress
+          };
+        },
+
+        transition(nextState, meta = {}) {
+          if (!this.canTransition(nextState)) {
+            throw new Error(`Transition d'appairage illégale : ${this.state} -> ${nextState}`);
+          }
+          this.clearTimeout();
+          if (meta.source) this.source = meta.source;
+          if (typeof meta.roomCode === 'string') this.roomCode = meta.roomCode;
+          this.state = nextState;
+
+          if (nextState === PAIRING_STATES.IDLE) {
+            this.roomCode = '';
+            this.errorMessage = '';
+            this.stepLabel = 'Prêt';
+            this.stepDetail = '';
+            this.progress = 0;
+          } else if (nextState === PAIRING_STATES.SCAN) {
+            this.errorMessage = '';
+            this.stepLabel = 'Scan du QR code…';
+            this.stepDetail = meta.detail || 'Placez le QR code de l’hôte dans le viseur.';
+            this.progress = 20;
+          } else if (nextState === PAIRING_STATES.DECODING) {
+            this.errorMessage = '';
+            this.stepLabel = 'QR lu';
+            this.stepDetail = meta.detail || (this.roomCode ? `Salle ${this.roomCode} détectée, préparation…` : 'Lecture du code de la salle…');
+            this.progress = 45;
+          } else if (nextState === PAIRING_STATES.NEGOTIATING) {
+            this.errorMessage = '';
+            this.stepLabel = 'Connexion en cours…';
+            this.stepDetail = meta.detail || `Négociation WebRTC avec la salle ${this.roomCode}…`;
+            this.progress = 75;
+            this.timeoutId = setTimer(() => {
+              this.timeoutId = null;
+              if (this.state === PAIRING_STATES.NEGOTIATING) {
+                this.fail(`Délai dépassé (${Math.round(timeoutMs / 1000)} s) : l’hôte ne répond pas.`);
+              }
+            }, timeoutMs);
+          } else if (nextState === PAIRING_STATES.CONNECTED) {
+            this.errorMessage = '';
+            this.stepLabel = 'Connecté, préparation de la partie…';
+            this.stepDetail = meta.detail || 'Synchronisation du salon en cours…';
+            this.progress = 95;
+          } else if (nextState === PAIRING_STATES.IN_GAME) {
+            this.errorMessage = '';
+            this.stepLabel = 'Dans la partie !';
+            this.stepDetail = meta.detail || 'Connexion établie.';
+            this.progress = 100;
+          } else if (nextState === PAIRING_STATES.ERROR) {
+            this.errorMessage = meta.errorMessage || 'Échec de la connexion.';
+            this.stepLabel = 'Connexion impossible';
+            this.stepDetail = this.errorMessage;
+            this.progress = 0;
+          }
+
+          onChange(this.getSnapshot());
+          return this.getSnapshot();
+        },
+
+        fail(errorMessage) {
+          this.clearTimeout();
+          onCleanup();
+          const msg = errorMessage || 'Connexion échouée.';
+          if (this.state === PAIRING_STATES.ERROR) {
+            this.errorMessage = msg;
+            this.stepDetail = msg;
+            onChange(this.getSnapshot());
+            return this.getSnapshot();
+          }
+          return this.transition(PAIRING_STATES.ERROR, { errorMessage: msg });
+        },
+
+        retry() {
+          if (this.state !== PAIRING_STATES.ERROR) {
+            throw new Error(`retry() invalide depuis l'état ${this.state}`);
+          }
+          this.clearTimeout();
+          onCleanup();
+          this.roomCode = '';
+          this.errorMessage = '';
+          return this.transition(PAIRING_STATES.SCAN, { source: 'qr' });
+        },
+
+        cancel() {
+          this.clearTimeout();
+          onCleanup();
+          if (this.state === PAIRING_STATES.IDLE) return this.getSnapshot();
+          return this.transition(PAIRING_STATES.IDLE);
+        }
+      };
+
+      return machine;
+    }
 
     /* ============================================================
        6. GESTIONNAIRE RÉSEAU UNIFIÉ (WI-FI PEERJS + HORS-LIGNE P2P)
@@ -1914,6 +2150,9 @@
       // PeerJS (Mode Wi-Fi)
       peer: null,
       wifiHostConn: null,
+      wifiAttemptId: 0,
+      connectTransitionTimer: null,
+      pairing: null,
 
       // WebRTC Natif Sans Internet (Mode Hors-Ligne Double QR)
       pendingPc: null,
@@ -1994,6 +2233,55 @@
         return { url: code, isWebUrl: false };
       },
 
+      getPairing() {
+        if (!this.pairing) {
+          this.pairing = createPairingMachine({
+            timeoutMs: PAIRING_NEGOTIATION_TIMEOUT_MS,
+            onCleanup: () => this.cleanupWifiAttemptResources(),
+            onChange: (snap) => renderWifiPairingStatus(snap)
+          });
+        }
+        return this.pairing;
+      },
+
+      cleanupWifiAttemptResources() {
+        this.wifiAttemptId += 1;
+        if (this.connectTransitionTimer !== null) {
+          clearTimeout(this.connectTransitionTimer);
+          this.connectTransitionTimer = null;
+        }
+        QRScanner.close(false);
+        try { if (this.wifiHostConn) this.wifiHostConn.close(); } catch (_) {}
+        try { if (this.peer) this.peer.destroy(); } catch (_) {}
+        this.wifiHostConn = null;
+        this.peer = null;
+        if (this.role === 'GUEST' && this.transport === 'WIFI' && GameState.mode !== 'MULTI_GUEST') {
+          this.role = 'NONE';
+          this.transport = 'NONE';
+          this.roomCode = '';
+        }
+      },
+
+      updateHostConnectionStatus(msg, tone = 'waiting') {
+        const box = document.getElementById('wifi-host-connection-status');
+        if (!box) return;
+        const styles = {
+          waiting: 'mb-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-950/75 border border-white/10 text-slate-300 flex items-center gap-2',
+          connecting: 'mb-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-500/15 border border-sky-400/35 text-sky-200 flex items-center gap-2',
+          connected: 'mb-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 flex items-center gap-2',
+          warning: 'mb-2 px-3 py-1.5 rounded-xl text-xs font-semibold bg-amber-500/15 border border-amber-400/35 text-amber-200 flex items-center gap-2'
+        };
+        const dot = tone === 'connected'
+          ? '<span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>'
+          : tone === 'connecting'
+            ? '<span class="w-2 h-2 rounded-full bg-sky-400 animate-ping shrink-0"></span>'
+            : tone === 'warning'
+              ? '<span class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>'
+              : '<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>';
+        box.className = styles[tone] || styles.waiting;
+        box.innerHTML = `${dot}<span class="truncate">${escapeHtml(msg)}</span>`;
+      },
+
       createWifiHost(attempt = 0) {
         if (typeof Peer === 'undefined') {
           this.showAlert('WIFI', "PeerJS indisponible sans Internet. Passez sur l'onglet ✈️ Hors-Ligne !", 'error');
@@ -2033,12 +2321,14 @@
             document.getElementById('wifi-host-hint').textContent = share.isWebUrl
               ? "Scannez le QR code ou entrez ce code à 4 chiffres."
               : "Saisissez ce code à 4 chiffres sur les autres téléphones.";
+            this.updateHostConnectionStatus('En attente de joueurs…', 'waiting');
             showWifiSubView('HOST_LOBBY');
             this.renderLobbyLists();
             SoundEngine.playNext();
           });
 
           peer.on('connection', (conn) => {
+            this.updateHostConnectionStatus('Connexion d’un joueur en cours…', 'connecting');
             const adapter = {
               conn,
               send: (obj) => { try { if (conn.open) conn.send(obj); } catch (_) {} },
@@ -2061,22 +2351,75 @@
         }
       },
 
-      joinWifiRoom(rawCode) {
-        if (typeof Peer === 'undefined') {
-          this.showAlert('WIFI', "PeerJS indisponible sans Internet. Utilisez l'onglet ✈️ Hors-Ligne !", 'error');
+      startWifiQrScan() {
+        const pairing = this.getPairing();
+        this.disconnect(true, false);
+        if (pairing.state !== PAIRING_STATES.IDLE) pairing.cancel();
+        pairing.transition(PAIRING_STATES.SCAN, { source: 'qr' });
+        QRScanner.open({
+          title: "📷 Scanner le QR Wi-Fi",
+          onDetected: (raw) => this.handleWifiQrPayload(raw, 'qr'),
+          onFallbackPaste: () => openPasteModal("📋 Coller le lien ou code de salle", (txt) => this.handleWifiQrPayload(txt, 'code')),
+          onCancel: () => {
+            if (pairing.state === PAIRING_STATES.SCAN) {
+              pairing.cancel();
+            }
+          }
+        });
+      },
+
+      handleWifiQrPayload(raw, source = 'qr') {
+        const pairing = this.getPairing();
+        if (pairing.state === PAIRING_STATES.IDLE || pairing.state === PAIRING_STATES.ERROR) {
+          pairing.transition(PAIRING_STATES.DECODING, { source });
+        } else if (pairing.state === PAIRING_STATES.SCAN) {
+          pairing.transition(PAIRING_STATES.DECODING, { source });
+        }
+
+        const code = extractWifiRoomCode(raw);
+        if (!code) {
+          pairing.fail("QR code non reconnu : aucun code de salle à 4 chiffres détecté.");
           return;
         }
+        const codeInput = document.getElementById('wifi-code-input');
+        if (codeInput) codeInput.value = code;
+        this.connectWifiWithCode(code);
+      },
+
+      joinWifiRoom(rawCode, opts = {}) {
+        const source = opts.source || 'code';
+        const pairing = this.getPairing();
+        this.disconnect(false, false);
+        if (pairing.state !== PAIRING_STATES.IDLE) pairing.cancel();
+
         const code = String(rawCode || '').replace(/\D/g, '').slice(0, 4);
+        pairing.transition(PAIRING_STATES.DECODING, {
+          source,
+          roomCode: code,
+          detail: code.length === 4 ? `Salle ${code} détectée, préparation…` : 'Vérification du code…'
+        });
+
         if (code.length !== 4) {
-          this.showAlert('WIFI', "Saisissez un code de salle à 4 chiffres.", 'error');
+          pairing.fail("Saisissez un code de salle à 4 chiffres.");
+          return;
+        }
+        this.connectWifiWithCode(code);
+      },
+
+      connectWifiWithCode(code) {
+        const pairing = this.getPairing();
+        if (typeof Peer === 'undefined') {
+          pairing.fail("PeerJS indisponible sans Internet. Utilisez l'onglet ✈️ Hors-Ligne !");
           return;
         }
 
-        this.disconnect(false);
+        this.cleanupWifiAttemptResources();
+        const attemptId = this.wifiAttemptId;
         this.transport = 'WIFI';
         this.role = 'GUEST';
         this.roomCode = code;
-        this.showAlert('WIFI', `Connexion à la salle ${code}...`, 'info');
+        this.showAlert('WIFI', '');
+        pairing.transition(PAIRING_STATES.NEGOTIATING, { roomCode: code });
 
         try {
           const peer = new Peer(undefined, {
@@ -2086,39 +2429,62 @@
           this.peer = peer;
 
           peer.on('open', () => {
+            if (attemptId !== this.wifiAttemptId) return;
             const conn = peer.connect(`qwixx3d-${code}`, { reliable: true });
             this.wifiHostConn = conn;
 
             conn.on('open', () => {
-              this.showAlert('WIFI', '');
+              if (attemptId !== this.wifiAttemptId) return;
               this.sendToHost({
                 type: 'JOIN',
                 token: this.getToken(),
                 name: SetupState.wifiProfile.name.trim() || 'Invité',
                 avatarIdx: SetupState.wifiProfile.avatarIdx
               });
-              document.getElementById('wifi-guest-code').textContent = code;
-              showWifiSubView('GUEST_LOBBY');
-              SoundEngine.playNext();
             });
 
-            conn.on('data', (msg) => this.handleGuestIncomingData(msg));
-            conn.on('close', () => this.handleGuestDisconnectedFromHost());
+            conn.on('data', (msg) => {
+              if (attemptId !== this.wifiAttemptId) return;
+              this.handleGuestIncomingData(msg);
+            });
+            conn.on('close', () => {
+              if (attemptId !== this.wifiAttemptId) return;
+              this.handleGuestDisconnectedFromHost();
+            });
             conn.on('error', () => {
-              this.showAlert('WIFI', `Impossible de joindre la salle ${code}.`, 'error');
-              showWifiSubView('CHOICE');
+              if (attemptId !== this.wifiAttemptId) return;
+              pairing.fail(`Impossible de joindre la salle ${code}.`);
             });
           });
 
           peer.on('error', (err) => {
+            if (attemptId !== this.wifiAttemptId) return;
             const msg = (err && err.type === 'peer-unavailable')
-              ? `Salle ${code} introuvable.`
+              ? `Salle ${code} introuvable ou expirée.`
               : `Erreur réseau Wi-Fi (${err ? err.type : 'inconnu'}).`;
-            this.showAlert('WIFI', msg, 'error');
-            showWifiSubView('CHOICE');
+            pairing.fail(msg);
           });
         } catch (_) {
-          this.showAlert('WIFI', "Erreur WebRTC.", 'error');
+          pairing.fail("Erreur d'initialisation WebRTC.");
+        }
+      },
+
+      retryWifiPairing() {
+        const pairing = this.getPairing();
+        if (pairing.state === PAIRING_STATES.ERROR) {
+          pairing.retry();
+          QRScanner.open({
+            title: "📷 Scanner le QR Wi-Fi",
+            onDetected: (raw) => this.handleWifiQrPayload(raw, 'qr'),
+            onFallbackPaste: () => openPasteModal("📋 Coller le lien ou code de salle", (txt) => this.handleWifiQrPayload(txt, 'code')),
+            onCancel: () => {
+              if (pairing.state === PAIRING_STATES.SCAN) {
+                pairing.cancel();
+              }
+            }
+          });
+        } else {
+          this.startWifiQrScan();
         }
       },
 
@@ -2439,17 +2805,22 @@
       handleHostPeerDisconnect(adapter) {
         const peerEntry = this.lobbyPeers.find(p => p.adapter === adapter);
         if (!peerEntry) return;
+        const av = AVATAR_PRESETS[(peerEntry.avatarIdx || 0) % AVATAR_PRESETS.length];
         if (GameState.mode === 'MULTI_HOST' && !document.getElementById('game-screen').classList.contains('hidden')) {
           peerEntry.connected = false;
           const gp = GameState.players.find(p => p.token === peerEntry.token);
           if (gp) gp.connected = false;
-          const av = AVATAR_PRESETS[peerEntry.avatarIdx % AVATAR_PRESETS.length];
           showToast(`⚠️ ${av.emoji} ${peerEntry.name} s'est déconnecté`, 2200);
           this.broadcastGameState();
           renderAll();
         } else {
           this.lobbyPeers = this.lobbyPeers.filter(p => p.adapter !== adapter);
           this.lobbyPeers.forEach((p, idx) => { p.id = idx; });
+          const hasOtherHuman = this.lobbyPeers.some(p => !p.isHost && !p.isBot && p.connected);
+          this.updateHostConnectionStatus(
+            hasOtherHuman ? `⚠️ ${av.emoji} ${peerEntry.name} est parti` : 'En attente de joueurs…',
+            hasOtherHuman ? 'warning' : 'waiting'
+          );
           this.broadcastLobbyState();
           this.renderLobbyLists();
         }
@@ -2458,6 +2829,14 @@
       handleGuestDisconnectedFromHost() {
         if (this.role !== 'GUEST') return;
         const prevTransport = this.transport;
+        if (prevTransport === 'WIFI') {
+          const pairing = this.getPairing();
+          if (pairing.state === PAIRING_STATES.NEGOTIATING || pairing.state === PAIRING_STATES.CONNECTED) {
+            pairing.fail("Connexion interrompue avec l'hôte.");
+            return;
+          }
+          if (pairing.state !== PAIRING_STATES.IDLE) pairing.cancel();
+        }
         this.role = 'NONE';
         showToast("⚠️ Connexion perdue avec l'hôte", 2600);
         document.getElementById('game-screen').classList.add('hidden');
@@ -2490,6 +2869,8 @@
             }
             const gp = GameState.players.find(p => p.token === msg.token);
             if (gp) gp.connected = true;
+            const avEx = AVATAR_PRESETS[(existing.avatarIdx || 0) % AVATAR_PRESETS.length];
+            this.updateHostConnectionStatus(`Joueur connecté : ${avEx.emoji} ${existing.name}`, 'connected');
             if (inGame) {
               adapter.send(this.buildGameStatePayload(existing.id, null));
               this.broadcastGameState();
@@ -2525,6 +2906,7 @@
           SoundEngine.init();
           SoundEngine.playCross(this.lobbyPeers.length);
           const av = AVATAR_PRESETS[newPeer.avatarIdx % AVATAR_PRESETS.length];
+          this.updateHostConnectionStatus(`Joueur connecté : ${av.emoji} ${newPeer.name}`, 'connected');
           showToast(`🎉 ${av.emoji} ${newPeer.name} a rejoint la partie !`, 1900);
           this.broadcastLobbyState();
           this.renderLobbyLists();
@@ -2561,10 +2943,13 @@
 
         if (msg.type === 'REJECT') {
           const ch = this.transport === 'OFFLINE' ? 'OFFLINE' : 'WIFI';
+          if (ch === 'WIFI') {
+            this.getPairing().fail(msg.reason || 'Connexion refusée.');
+            return;
+          }
           this.showAlert(ch, msg.reason || 'Connexion refusée.', 'error');
           this.disconnect(false);
-          if (ch === 'OFFLINE') showOfflineSubView('CHOICE');
-          else showWifiSubView('CHOICE');
+          showOfflineSubView('CHOICE');
           return;
         }
 
@@ -2572,6 +2957,24 @@
           this.lobbyPeers = msg.players || [];
           if (typeof msg.myPlayerId === 'number') this.myPlayerId = msg.myPlayerId;
           this.renderLobbyLists();
+          if (this.transport === 'WIFI') {
+            const pairing = this.getPairing();
+            if (pairing.state === PAIRING_STATES.NEGOTIATING) {
+              const code = this.roomCode;
+              pairing.transition(PAIRING_STATES.CONNECTED, { roomCode: code });
+              document.getElementById('wifi-guest-code').textContent = code;
+              const attemptId = this.wifiAttemptId;
+              this.connectTransitionTimer = setTimeout(() => {
+                this.connectTransitionTimer = null;
+                if (attemptId !== this.wifiAttemptId) return;
+                if (pairing.state === PAIRING_STATES.CONNECTED) {
+                  pairing.transition(PAIRING_STATES.IN_GAME, { roomCode: code });
+                  showWifiSubView('GUEST_LOBBY');
+                  SoundEngine.playNext();
+                }
+              }, 350);
+            }
+          }
           return;
         }
 
@@ -2586,6 +2989,19 @@
         }
 
         if (msg.type === 'GAME_STATE') {
+          if (this.transport === 'WIFI') {
+            if (this.connectTransitionTimer !== null) {
+              clearTimeout(this.connectTransitionTimer);
+              this.connectTransitionTimer = null;
+            }
+            const pairing = this.getPairing();
+            if (pairing.state === PAIRING_STATES.NEGOTIATING) {
+              pairing.transition(PAIRING_STATES.CONNECTED, { roomCode: this.roomCode });
+            }
+            if (pairing.state === PAIRING_STATES.CONNECTED) {
+              pairing.transition(PAIRING_STATES.IN_GAME, { roomCode: this.roomCode });
+            }
+          }
           applyRemoteGameState(msg);
         }
       },
@@ -2707,7 +3123,7 @@
               </div>
               <div class="flex items-center gap-2 shrink-0">
                 <span class="text-xs font-bold ${p.connected ? 'text-emerald-400' : 'text-slate-500'}">
-                  ${p.isBot ? '🤖 Prête' : (p.connected ? '● Prêt' : '○ Hors ligne')}
+                  ${p.isBot ? '🤖 Prête' : (p.connected ? (p.isHost ? '● Prêt' : '● Joueur connecté') : '○ Hors ligne')}
                 </span>
                 ${isHost && p.isBot ? `<button type="button" data-remove-bot="${p.id}" class="btn-remove-bot w-6 h-6 rounded-lg bg-slate-700/80 hover:bg-rose-500/30 text-slate-300 hover:text-rose-200 text-xs font-bold flex items-center justify-center" title="Retirer cette IA">✕</button>` : ''}
               </div>
@@ -2754,9 +3170,20 @@
         if (offAddBot) offAddBot.disabled = full;
       },
 
-      disconnect(clearAlerts = true) {
+      disconnect(clearAlerts = true, resetPairing = true) {
         if (typeof AIScheduler !== 'undefined') AIScheduler.clear();
-        QRScanner.close();
+        this.wifiAttemptId += 1;
+        if (this.connectTransitionTimer !== null) {
+          clearTimeout(this.connectTransitionTimer);
+          this.connectTransitionTimer = null;
+        }
+        if (resetPairing && this.pairing) {
+          this.pairing.clearTimeout();
+          if (this.pairing.state !== PAIRING_STATES.IDLE) {
+            this.pairing.transition(PAIRING_STATES.IDLE);
+          }
+        }
+        QRScanner.close(false);
         this.cleanupPendingOfflinePc();
         try { if (this.wifiHostConn) this.wifiHostConn.close(); } catch (_) {}
         try { if (this.peer) this.peer.destroy(); } catch (_) {}
@@ -3873,8 +4300,97 @@
 
     function showWifiSubView(view) {
       document.getElementById('wifi-choice-view').classList.toggle('hidden', view !== 'CHOICE');
+      document.getElementById('wifi-pairing-view').classList.toggle('hidden', view !== 'PAIRING');
       document.getElementById('wifi-host-lobby').classList.toggle('hidden', view !== 'HOST_LOBBY');
       document.getElementById('wifi-guest-lobby').classList.toggle('hidden', view !== 'GUEST_LOBBY');
+    }
+
+    function renderWifiPairingStatus(snap) {
+      if (!snap) return;
+      if (snap.state === PAIRING_STATES.IDLE) {
+        if (!document.getElementById('wifi-pairing-view').classList.contains('hidden')) {
+          showWifiSubView('CHOICE');
+        }
+        return;
+      }
+      if (snap.state === PAIRING_STATES.IN_GAME) {
+        return;
+      }
+
+      showWifiSubView('PAIRING');
+
+      const card = document.getElementById('wifi-pairing-card');
+      const badge = document.getElementById('wifi-pairing-step-badge');
+      const roomBadge = document.getElementById('wifi-pairing-room-badge');
+      const iconBox = document.getElementById('wifi-pairing-icon');
+      const titleEl = document.getElementById('wifi-pairing-title');
+      const detailEl = document.getElementById('wifi-pairing-detail');
+      const bar = document.getElementById('wifi-pairing-progress-bar');
+      const activeActions = document.getElementById('wifi-pairing-actions-active');
+      const errorActions = document.getElementById('wifi-pairing-actions-error');
+
+      const isError = snap.state === PAIRING_STATES.ERROR;
+      const isConnected = snap.state === PAIRING_STATES.CONNECTED;
+
+      if (roomBadge) {
+        if (snap.roomCode) {
+          roomBadge.textContent = `Salle ${snap.roomCode}`;
+          roomBadge.classList.remove('hidden');
+        } else {
+          roomBadge.classList.add('hidden');
+        }
+      }
+
+      titleEl.textContent = snap.stepLabel;
+      detailEl.textContent = snap.stepDetail;
+      bar.style.width = `${snap.progress}%`;
+
+      if (isError) {
+        card.className = 'bg-slate-950/85 border border-rose-400/45 rounded-2xl p-4 space-y-3';
+        badge.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-500/20 text-rose-300 border border-rose-400/35';
+        badge.textContent = 'Erreur';
+        iconBox.className = 'w-11 h-11 rounded-2xl bg-rose-500/15 border border-rose-400/40 flex items-center justify-center shrink-0 text-2xl';
+        iconBox.innerHTML = '⚠️';
+        bar.className = 'h-full rounded-full bg-rose-500 transition-all duration-300';
+      } else if (isConnected) {
+        card.className = 'bg-slate-950/85 border border-emerald-400/45 rounded-2xl p-4 space-y-3';
+        badge.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-400/35';
+        badge.textContent = 'Étape 4/4';
+        iconBox.className = 'w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center shrink-0 text-2xl';
+        iconBox.innerHTML = '✅';
+        bar.className = 'h-full rounded-full bg-emerald-400 transition-all duration-300';
+      } else {
+        const stepNums = { scan: 'Étape 1/4', decodage: 'Étape 2/4', negociation: 'Étape 3/4' };
+        card.className = 'bg-slate-950/85 border border-sky-400/35 rounded-2xl p-4 space-y-3';
+        badge.className = 'px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-sky-500/20 text-sky-300 border border-sky-400/30';
+        badge.textContent = stepNums[snap.state] || 'Appairage';
+        iconBox.className = 'w-11 h-11 rounded-2xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center shrink-0';
+        iconBox.innerHTML = `
+          <svg class="w-6 h-6 text-sky-300 animate-spin" viewBox="0 0 24 24" fill="none">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
+            <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z"></path>
+          </svg>
+        `;
+        bar.className = 'h-full rounded-full bg-gradient-to-r from-sky-400 to-emerald-400 transition-all duration-300';
+      }
+
+      const order = ['scan', 'decodage', 'negociation', 'connecte'];
+      const curIdx = order.indexOf(snap.state);
+      document.querySelectorAll('#wifi-pairing-steps [data-step]').forEach(el => {
+        const idx = order.indexOf(el.dataset.step);
+        if (isError) {
+          el.className = 'py-1 rounded-lg bg-slate-900/70 text-slate-500 border border-white/5';
+        } else if (idx < curIdx) {
+          el.className = 'py-1 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-400/35';
+        } else if (idx === curIdx) {
+          el.className = 'py-1 rounded-lg bg-sky-500/25 text-sky-200 border border-sky-400/50';
+        } else {
+          el.className = 'py-1 rounded-lg bg-slate-900 text-slate-400 border border-white/5';
+        }
+      });
+
+      activeActions.classList.toggle('hidden', isError || isConnected);
+      errorActions.classList.toggle('hidden', !isError);
     }
 
     function showOfflineSubView(view) {
@@ -4658,12 +5174,28 @@
       });
       document.getElementById('btn-wifi-join').addEventListener('click', () => {
         SoundEngine.init();
-        NetManager.joinWifiRoom(document.getElementById('wifi-code-input').value);
+        NetManager.joinWifiRoom(document.getElementById('wifi-code-input').value, { source: 'code' });
+      });
+      document.getElementById('btn-wifi-scan-qr').addEventListener('click', () => {
+        SoundEngine.init();
+        NetManager.startWifiQrScan();
+      });
+      document.getElementById('btn-wifi-pairing-cancel').addEventListener('click', () => {
+        NetManager.getPairing().cancel();
+        showWifiSubView('CHOICE');
+      });
+      document.getElementById('btn-wifi-pairing-back').addEventListener('click', () => {
+        NetManager.getPairing().cancel();
+        showWifiSubView('CHOICE');
+      });
+      document.getElementById('btn-wifi-pairing-retry').addEventListener('click', () => {
+        SoundEngine.init();
+        NetManager.retryWifiPairing();
       });
       document.getElementById('wifi-code-input').addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           SoundEngine.init();
-          NetManager.joinWifiRoom(e.target.value);
+          NetManager.joinWifiRoom(e.target.value, { source: 'code' });
         }
       });
       document.getElementById('btn-wifi-copy').addEventListener('click', () => {
@@ -4753,10 +5285,10 @@
       });
 
       // Modale Scanner QR & Modale Coller Secours
-      document.getElementById('btn-close-qr-scanner').addEventListener('click', () => QRScanner.close());
+      document.getElementById('btn-close-qr-scanner').addEventListener('click', () => QRScanner.close(true));
       document.getElementById('btn-scanner-fallback-paste').addEventListener('click', () => {
         const fallback = QRScanner.onFallbackPaste;
-        QRScanner.close();
+        QRScanner.close(false);
         if (fallback) fallback();
       });
       document.getElementById('btn-close-paste-modal').addEventListener('click', () => {
@@ -5104,11 +5636,9 @@
         const room = params.get('room');
         if (room && /^\d{4}$/.test(room)) {
           SetupState.tab = 'WIFI';
-          SetupState.wifiProfile.name = `Joueur ${Math.floor(2 + Math.random() * 4)}`;
-          SetupState.wifiProfile.avatarIdx = Math.floor(1 + Math.random() * (AVATAR_PRESETS.length - 1));
           document.getElementById('wifi-code-input').value = room;
           renderSetupScreen();
-          NetManager.showAlert('WIFI', `Salle ${room} détectée ! Choisissez votre prénom puis touchez « Rejoindre ».`, 'success');
+          NetManager.joinWifiRoom(room, { source: 'qr_url' });
         }
       } catch (_) {}
     }
