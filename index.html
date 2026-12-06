@@ -844,6 +844,20 @@
   </div>
 
   <!-- ============================================================
+       PANNEAU AUTO-TEST (?selftest=1)
+       ============================================================ -->
+  <div id="selftest-overlay" class="hidden fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md">
+    <div class="w-full max-w-lg bg-slate-900 border border-white/20 rounded-3xl p-5 shadow-2xl max-h-[90dvh] flex flex-col">
+      <div class="flex items-center justify-between gap-2 mb-3">
+        <h2 class="font-display font-bold text-xl text-white">🧪 Auto-test Qwixx 3D</h2>
+        <button id="btn-close-selftest" type="button" class="btn-3d btn-slate px-3 py-1.5 rounded-xl text-xs font-bold">Fermer</button>
+      </div>
+      <div id="selftest-summary" class="mb-3 px-3.5 py-2.5 rounded-2xl text-sm font-bold border"></div>
+      <div id="selftest-results" class="space-y-1.5 overflow-y-auto pr-1 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- ============================================================
        SCRIPT MODULAIRE ES (THREE.JS + CANNON-ES + WEBRTC + JEU)
        ============================================================ -->
   <script type="module">
@@ -4797,9 +4811,296 @@
       document.getElementById('btn-confirm-yes').addEventListener('click', returnToSetupScreen);
     }
 
+    /* ============================================================
+       11. AUTO-TESTS INTÉGRÉS (?selftest=1)
+       ============================================================ */
+    function runSelfTests() {
+      const results = [];
+      const t0 = performance.now();
+
+      function test(name, fn) {
+        try {
+          fn();
+          results.push({ name, ok: true, error: '' });
+        } catch (err) {
+          results.push({ name, ok: false, error: err && err.message ? err.message : String(err) });
+        }
+      }
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg || 'Assertion failed');
+      }
+
+      function assertEq(actual, expected, msg) {
+        const a = JSON.stringify(actual);
+        const e = JSON.stringify(expected);
+        if (a !== e) throw new Error(`${msg || 'Mismatch'}: attendu ${e}, reçu ${a}`);
+      }
+
+      const savedLocks = { ...GameState.lockedRows };
+      try {
+        test('Règle : une ligne fermée n’accepte plus de croix', () => {
+          GameState.lockedRows = { red: true, yellow: false, green: false, blue: false };
+          const p = createPlayerData(0, 'Test', 0);
+          p.rows.red = [0, 1, 2, 3, 4];
+          assert(!canCrossCell(p, 'red', 5), 'red idx 5 devrait être refusé quand red est fermée');
+          assert(!canCrossCell(p, 'red', 10), 'red idx 10 devrait être refusé quand red est fermée');
+          assert(canCrossCell(p, 'yellow', 5), 'yellow idx 5 devrait rester autorisé');
+        });
+
+        test('Règle : ordre strict gauche -> droite et minimum 5 croix pour clôturer', () => {
+          GameState.lockedRows = { red: false, yellow: false, green: false, blue: false };
+          const p = createPlayerData(0, 'Test', 0);
+          p.rows.red = [1, 4];
+          assert(!canCrossCell(p, 'red', 4), 'recoche sur 4 interdite');
+          assert(!canCrossCell(p, 'red', 2), 'croix à gauche de 4 interdite');
+          assert(!canCrossCell(p, 'red', 10), 'clôture interdite avec 2 croix (< 5)');
+          p.rows.red = [0, 1, 2, 3, 4];
+          assert(canCrossCell(p, 'red', 10), 'clôture autorisée avec 5 croix');
+        });
+
+        test('Score : calcul exact d’une feuille connue et bornes [0..78]', () => {
+          const p = createPlayerData(0, 'Score', 0);
+          p.rows.red = [0, 1, 2, 3, 4];          // 5 croix -> 15
+          p.rows.yellow = [1, 3, 5];             // 3 croix -> 6
+          p.rows.green = [0, 1, 2, 3, 4, 10];    // 6 chiffres + cadenas = 7 croix -> 28
+          p.locks.green = true;
+          p.rows.blue = [];                      // 0 croix -> 0
+          p.penalties = 2;                       // -10
+          assertEq(getRowScore(p, 'red'), 15, 'score rouge');
+          assertEq(getRowScore(p, 'yellow'), 6, 'score jaune');
+          assertEq(getRowScore(p, 'green'), 28, 'score vert avec cadenas');
+          assertEq(getRowScore(p, 'blue'), 0, 'score bleu vide');
+          assertEq(getTotalScore(p), 39, 'score total attendu 39');
+
+          const pMax = createPlayerData(1, 'Max', 0);
+          pMax.rows.red = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+          pMax.locks.red = true;
+          assertEq(getRowScore(pMax, 'red'), 78, 'borne max 12 croix = 78');
+          pMax.rows.red.push(99);
+          assertEq(getRowScore(pMax, 'red'), 78, 'borne plafonnée à 78');
+        });
+
+        test('IA : déterminisme strict avec graine sur les 3 niveaux', () => {
+          const st = {
+            phase: 'PHASE_1',
+            player: { rows: { red: [0, 1], yellow: [2], green: [], blue: [0, 1, 2, 3, 4] }, locks: { red: false, yellow: false, green: false, blue: false }, penalties: 1 },
+            dice: { white1: 2, white2: 5, red: 3, yellow: 4, green: 6, blue: 2 },
+            lockedRows: { red: false, yellow: true, green: false, blue: false },
+            isActive: true,
+            activeCrossedInPhase1: false,
+            lockedCount: 1
+          };
+          for (const lvl of ['easy', 'medium', 'hard']) {
+            const a = chooseMove(st, lvl, createSeededRng(12345));
+            const b = chooseMove(st, lvl, createSeededRng(12345));
+            assertEq(a, b, `chooseMove non déterministe pour ${lvl}`);
+          }
+        });
+
+        test('IA : les 3 niveaux choisissent uniquement des coups légaux sur un panel de situations', () => {
+          const scenarios = [
+            {
+              phase: 'PHASE_1',
+              player: { rows: { red: [], yellow: [], green: [], blue: [] }, locks: { red: false, yellow: false, green: false, blue: false }, penalties: 0 },
+              dice: { white1: 3, white2: 4, red: 2, yellow: 5, green: 1, blue: 6 },
+              lockedRows: { red: false, yellow: false, green: false, blue: false },
+              isActive: true, activeCrossedInPhase1: false, lockedCount: 0
+            },
+            {
+              phase: 'PHASE_1',
+              player: { rows: { red: [0, 1, 2, 3, 4], yellow: [9], green: [5, 8], blue: [0, 1, 2, 3] }, locks: { red: false, yellow: false, green: false, blue: false }, penalties: 2 },
+              dice: { white1: 6, white2: 6, red: 6, yellow: 6, green: 6, blue: 6 },
+              lockedRows: { red: true, yellow: false, green: false, blue: false },
+              isActive: false, activeCrossedInPhase1: false, lockedCount: 1
+            },
+            {
+              phase: 'PHASE_2',
+              player: { rows: { red: [0, 1, 2, 3, 4], yellow: [0, 1, 2], green: [0, 1, 2, 3], blue: [8] }, locks: { red: false, yellow: false, green: false, blue: false }, penalties: 3 },
+              dice: { white1: 6, white2: 1, red: 6, yellow: 4, green: 2, blue: 1 },
+              lockedRows: { red: false, yellow: true, green: false, blue: false },
+              isActive: true, activeCrossedInPhase1: false, lockedCount: 1
+            },
+            {
+              phase: 'PHASE_2',
+              player: { rows: { red: [10], yellow: [10], green: [10], blue: [10] }, locks: { red: true, yellow: true, green: true, blue: true }, penalties: 0 },
+              dice: { white1: 3, white2: 4, red: 5, yellow: 2, green: 1, blue: 6 },
+              lockedRows: { red: true, yellow: true, green: false, blue: false },
+              isActive: true, activeCrossedInPhase1: true, lockedCount: 2
+            },
+            {
+              phase: 'PHASE_2',
+              player: { rows: { red: [0, 1], yellow: [], green: [], blue: [] }, locks: { red: false, yellow: false, green: false, blue: false }, penalties: 0 },
+              dice: { white1: 2, white2: 5, red: 4, yellow: 3, green: 6, blue: 1 },
+              lockedRows: { red: false, yellow: false, green: false, blue: false },
+              isActive: false, activeCrossedInPhase1: false, lockedCount: 0
+            }
+          ];
+
+          for (const lvl of ['easy', 'medium', 'hard']) {
+            scenarios.forEach((st, idx) => {
+              const legal = getLegalMovesForState(st);
+              for (let seed = 1; seed <= 5; seed++) {
+                const move = chooseMove(st, lvl, createSeededRng(seed));
+                if (move !== null) {
+                  const found = legal.some(m => m.row === move.row && m.idx === move.idx);
+                  assert(found, `Coup illégal (${lvl}, scénario ${idx}): ${JSON.stringify(move)}`);
+                  assert(!st.lockedRows[move.row], `Coup sur rangée fermée (${lvl}, scénario ${idx})`);
+                }
+              }
+            });
+          }
+        });
+
+        test('IA : partie complète simulée à 3 bots sans aucune illégalité', () => {
+          const rng = createSeededRng(2026);
+          const roll = () => 1 + Math.floor(rng() * 6);
+          const bots = [
+            createPlayerData(0, 'B1', 0, null, { isBot: true, botLevel: 'easy' }),
+            createPlayerData(1, 'B2', 1, null, { isBot: true, botLevel: 'medium' }),
+            createPlayerData(2, 'B3', 2, null, { isBot: true, botLevel: 'hard' })
+          ];
+          const lockedRows = { red: false, yellow: false, green: false, blue: false };
+          let activeIdx = 0;
+          let finished = false;
+          for (let turn = 0; turn < 120; turn++) {
+            const dice = { white1: roll(), white2: roll(), red: roll(), yellow: roll(), green: roll(), blue: roll() };
+            const active = bots[activeIdx];
+            let ac = false;
+            const p1Locks = [];
+            for (const p of bots) {
+              const st1 = { phase: 'PHASE_1', player: p, dice, lockedRows, isActive: p.id === active.id, activeCrossedInPhase1: false, lockedCount: Object.values(lockedRows).filter(Boolean).length };
+              const legal1 = getLegalMovesForState(st1);
+              const pk1 = chooseMove(st1, p.botLevel, rng);
+              if (pk1 !== null) {
+                assert(legal1.some(m => m.row === pk1.row && m.idx === pk1.idx), 'Coup P1 illégal en simulation');
+                p.rows[pk1.row].push(pk1.idx);
+                if (pk1.idx === 10) { p.locks[pk1.row] = true; p1Locks.push(pk1.row); }
+                if (p.id === active.id) ac = true;
+              }
+            }
+            p1Locks.forEach(k => { lockedRows[k] = true; });
+            if (Object.values(lockedRows).filter(Boolean).length >= 2) { finished = true; break; }
+
+            const st2 = { phase: 'PHASE_2', player: active, dice, lockedRows, isActive: true, activeCrossedInPhase1: ac, lockedCount: Object.values(lockedRows).filter(Boolean).length };
+            const legal2 = getLegalMovesForState(st2);
+            const pk2 = chooseMove(st2, active.botLevel, rng);
+            if (pk2 !== null) {
+              assert(legal2.some(m => m.row === pk2.row && m.idx === pk2.idx), 'Coup P2 illégal en simulation');
+              active.rows[pk2.row].push(pk2.idx);
+              if (pk2.idx === 10) { active.locks[pk2.row] = true; lockedRows[pk2.row] = true; }
+              if (Object.values(lockedRows).filter(Boolean).length >= 2) { finished = true; break; }
+            } else if (!ac) {
+              active.penalties += 1;
+              if (active.penalties >= 4) { finished = true; break; }
+            }
+            activeIdx = (activeIdx + 1) % bots.length;
+          }
+          assert(finished, 'La partie simulée ne s’est pas terminée en 120 tours');
+        });
+
+        test('QR Hors-Ligne : compactage SDP + décodage jsQR (normal, inversé, Wi-Fi, garde v23)', () => {
+          assert(typeof qrcode === 'function', 'qrcode-generator absent');
+          assert(typeof jsQR === 'function', 'jsQR absent');
+
+          const sampleSdp = [
+            'v=0',
+            'o=- 7291048291048291048 2 IN IP4 127.0.0.1',
+            's=-',
+            't=0 0',
+            'a=group:BUNDLE 0',
+            'a=extmap-allow-mixed',
+            'a=msid-semantic: WMS',
+            'm=application 58123 UDP/DTLS/SCTP webrtc-datachannel',
+            'c=IN IP4 192.168.1.42',
+            'a=candidate:2839104821 1 udp 2122260223 192.168.1.42 58123 typ host generation 0 network-id 1 network-cost 10',
+            'a=candidate:1928374651 1 udp 2122194687 fd00:1234:5678::42 58124 typ host generation 0 network-id 2 network-cost 10',
+            'a=candidate:842163049 1 tcp 1518280447 192.168.1.42 9 typ host tcptype active generation 0 network-id 1 network-cost 10',
+            'a=ice-ufrag:AbCd',
+            'a=ice-pwd:1234567890abcdefGHIJKLMN',
+            'a=ice-options:trickle',
+            'a=fingerprint:sha-256 12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0:12:34:56:78:9A:BC:DE:F0',
+            'a=setup:actpass',
+            'a=mid:0',
+            'a=sctp-port:5000',
+            'a=max-message-size:262144',
+            ''
+          ].join('\r\n');
+
+          const packedOffer = NetManager.compressSignal({ t: 'O', s: sampleSdp });
+          const unpacked = NetManager.decompressSignal(packedOffer);
+          assertEq(unpacked.t, 'O', 'type SDP');
+          assert(unpacked.s.includes('a=ice-ufrag:AbCd') && unpacked.s.includes('192.168.1.42'), 'SDP décompressé incomplet');
+
+          const decodeViaCanvas = (payload, invert = false) => {
+            const qr = NetManager.buildQrInstance(payload);
+            const n = qr.getModuleCount();
+            assert(n !== 109, 'Version 23 interdite (bug jsQR 1.4.0)');
+            const cell = 5;
+            const margin = 4 * cell;
+            const size = n * cell + margin * 2;
+            const cvs = document.createElement('canvas');
+            cvs.width = size;
+            cvs.height = size;
+            const ctx = cvs.getContext('2d');
+            ctx.fillStyle = invert ? '#0f172a' : '#ffffff';
+            ctx.fillRect(0, 0, size, size);
+            ctx.fillStyle = invert ? '#f8fafc' : '#000000';
+            for (let r = 0; r < n; r++) {
+              for (let c = 0; c < n; c++) {
+                if (qr.isDark(r, c)) ctx.fillRect(margin + c * cell, margin + r * cell, cell, cell);
+              }
+            }
+            const img = ctx.getImageData(0, 0, size, size);
+            const decoded = jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' });
+            assert(decoded && decoded.data === payload, `Échec décodage jsQR (len=${payload.length}, mod=${n}, invert=${invert})`);
+          };
+
+          decodeViaCanvas(packedOffer, false);
+          decodeViaCanvas(packedOffer, true);
+          decodeViaCanvas('https://suissard.github.io/qwixx-3d/?room=4829', false);
+          const v23Payload = Array.from({ length: 1050 }, (_, i) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[i % 36]).join('');
+          decodeViaCanvas(v23Payload, false);
+        });
+      } finally {
+        GameState.lockedRows = savedLocks;
+      }
+
+      const elapsedMs = Math.round(performance.now() - t0);
+      const passed = results.filter(r => r.ok).length;
+      const failed = results.length - passed;
+
+      const overlay = document.getElementById('selftest-overlay');
+      const summary = document.getElementById('selftest-summary');
+      const list = document.getElementById('selftest-results');
+      if (overlay && summary && list) {
+        summary.className = failed === 0
+          ? 'mb-3 px-3.5 py-2.5 rounded-2xl text-sm font-bold border bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+          : 'mb-3 px-3.5 py-2.5 rounded-2xl text-sm font-bold border bg-rose-500/20 border-rose-400/40 text-rose-200';
+        summary.textContent = failed === 0
+          ? `✅ ${passed} / ${results.length} tests réussis (${elapsedMs} ms)`
+          : `❌ ${failed} échec(s) sur ${results.length} tests (${elapsedMs} ms)`;
+        list.innerHTML = results.map(r => `
+          <div class="px-3 py-2 rounded-xl border ${r.ok ? 'bg-slate-800/70 border-white/10 text-slate-200' : 'bg-rose-950/60 border-rose-400/40 text-rose-200'}">
+            <div class="font-bold">${r.ok ? '✅' : '❌'} ${escapeHtml(r.name)}</div>
+            ${r.error ? `<div class="mt-1 font-mono text-[11px] text-rose-300 break-all">${escapeHtml(r.error)}</div>` : ''}
+          </div>
+        `).join('');
+        overlay.classList.remove('hidden');
+        const closeBtn = document.getElementById('btn-close-selftest');
+        if (closeBtn) closeBtn.onclick = () => overlay.classList.add('hidden');
+      }
+
+      return { total: results.length, passed, failed, elapsedMs, results };
+    }
+
     function checkAutoJoinUrlParam() {
       try {
         const params = new URLSearchParams(window.location.search);
+        if (params.get('selftest') === '1') {
+          runSelfTests();
+          return;
+        }
         const room = params.get('room');
         if (room && /^\d{4}$/.test(room)) {
           SetupState.tab = 'WIFI';
