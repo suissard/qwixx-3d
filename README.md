@@ -25,9 +25,17 @@ Un bouton de vitesse (`🤖 1x` / `⚡ 2.5x`) permet d'accélérer le rythme des
 
 ## Auto-test intégré (`?selftest=1`)
 
-Ouvrir `index.html?selftest=1` dans un navigateur exécute la suite d'auto-tests inline (règles officielles, bornes de score, déterminisme et légalité de `chooseMove` sur les 3 niveaux, compactage SDP et décodage QR par `jsQR`) et affiche le rapport à l'écran. En usage normal (sans `?selftest=1`), aucun test n'est exécuté.
+Ouvrir `index.html?selftest=1` dans un navigateur exécute la suite d'auto-tests inline (règles officielles, bornes de score, déterminisme et légalité de `chooseMove` sur les 3 niveaux, compactage SDP et décodage QR par `jsQR`, machine à états de connexion Wi-Fi, persistance/validation du profil et propagation réseau) et affiche le rapport à l'écran. En usage normal (sans `?selftest=1`), aucun test n'est exécuté.
 
-Voir [docs/IA-et-QR.md](docs/IA-et-QR.md) pour le diagnostic détaillé du QR hors-ligne et l'architecture de l'IA.
+Voir [docs/IA-et-QR.md](docs/IA-et-QR.md) pour le diagnostic détaillé du QR hors-ligne et l'architecture de l'IA, et [docs/connexion-et-profil.md](docs/connexion-et-profil.md) pour la machine à états d'appairage QR Wi-Fi et le profil joueur.
+
+## Profil joueur & Stockage local
+
+- Le panneau **👤 Mon profil** est accessible dès l'écran d'accueil et en cours de partie depuis la barre supérieure (à côté des boutons `🔊` / `📖` / `🔄`).
+- Vous pouvez modifier votre nom (max 14 caractères, noms vides refusés) et choisir n'importe quel émoji (grille rapide ou saisie libre, y compris émojis composés) à tout moment, avec propagation immédiate aux autres appareils en multijoueur sans réinitialiser la fiche ni le score.
+- **Clés de stockage navigateur** :
+  - `localStorage` : `qwixx3d.profile.v1` — enregistre `{ v: 1, name, emoji, avatarIdx }` sur l'appareil (repli silencieux en mémoire si le stockage est bloqué).
+  - `sessionStorage` : `qwixx_token_v3` — jeton technique stable utilisé pour les reconnexions multijoueur.
 
 ## Notes techniques
 
