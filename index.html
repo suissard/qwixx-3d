@@ -340,11 +340,21 @@
           </div>
         </div>
 
-        <div class="mb-5">
-          <span class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
-            Joueurs (touchez l'avatar / couleur pour changer)
-          </span>
+        <div class="mb-4">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Joueurs (touchez l'avatar ou basculez Humain / IA)
+            </span>
+          </div>
           <div id="player-inputs-list" class="space-y-2"></div>
+        </div>
+
+        <div id="local-ai-speed-bar" class="hidden mb-4 flex items-center justify-between px-3 py-2 rounded-xl bg-violet-500/10 border border-violet-400/30">
+          <span class="text-xs font-semibold text-violet-200">⚡ Rythme des coups IA</span>
+          <div class="flex items-center gap-1">
+            <button type="button" data-aispeed="normal" class="ai-speed-setup-btn px-2.5 py-1 rounded-lg text-[11px] font-bold">Normal (~0.7s)</button>
+            <button type="button" data-aispeed="fast" class="ai-speed-setup-btn px-2.5 py-1 rounded-lg text-[11px] font-bold">Rapide (~0.3s)</button>
+          </div>
         </div>
 
         <button id="btn-start-local" type="button" class="btn-3d btn-gold w-full py-3.5 rounded-2xl font-display font-bold text-xl tracking-wide flex items-center justify-center gap-2 mb-3">
@@ -415,6 +425,17 @@
               <span id="wifi-host-count" class="text-xs font-bold text-emerald-400">1 / 5</span>
             </div>
             <div id="wifi-host-players" class="space-y-1.5"></div>
+          </div>
+
+          <div class="flex items-center gap-2 bg-slate-950/65 border border-violet-400/25 rounded-2xl p-2">
+            <select id="wifi-bot-level" aria-label="Niveau de l'IA" class="bg-slate-800 border border-white/15 rounded-xl px-2.5 py-2 text-xs font-bold text-violet-200 focus:outline-none">
+              <option value="easy">IA Débutant</option>
+              <option value="medium" selected>IA Confirmé</option>
+              <option value="hard">IA Expert</option>
+            </select>
+            <button id="btn-wifi-add-bot" type="button" class="btn-3d btn-violet flex-1 py-2 px-3 rounded-xl font-display font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5">
+              <span>🤖</span> Ajouter une IA
+            </button>
           </div>
 
           <div class="flex items-center gap-2">
@@ -513,6 +534,17 @@
           <button id="btn-offline-add-guest" type="button" class="btn-3d btn-violet w-full py-3 rounded-2xl font-display font-bold text-base flex items-center justify-center gap-2">
             <span>➕</span> Connecter un invité
           </button>
+
+          <div class="flex items-center gap-2 bg-slate-950/65 border border-violet-400/25 rounded-2xl p-2">
+            <select id="offline-bot-level" aria-label="Niveau de l'IA" class="bg-slate-800 border border-white/15 rounded-xl px-2.5 py-2 text-xs font-bold text-violet-200 focus:outline-none">
+              <option value="easy">IA Débutant</option>
+              <option value="medium" selected>IA Confirmé</option>
+              <option value="hard">IA Expert</option>
+            </select>
+            <button id="btn-offline-add-bot" type="button" class="btn-3d btn-slate flex-1 py-2 px-3 rounded-xl font-display font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5">
+              <span>🤖</span> Ajouter une IA
+            </button>
+          </div>
 
           <div class="flex items-center gap-2">
             <button id="btn-offline-host-back" type="button" class="btn-3d btn-slate px-4 py-3 rounded-2xl font-bold text-sm">← Retour</button>
@@ -622,6 +654,7 @@
       </div>
 
       <div class="flex items-center gap-1.5">
+        <button id="btn-toggle-ai-speed" type="button" title="Vitesse IA" class="hidden btn-3d px-2.5 h-9 rounded-xl bg-violet-500/20 border border-violet-400/40 text-violet-200 flex items-center justify-center text-xs font-bold gap-1">🤖 1x</button>
         <button id="btn-toggle-sound" type="button" title="Son" class="btn-3d w-9 h-9 rounded-xl bg-slate-800/90 border border-white/15 flex items-center justify-center text-base">🔊</button>
         <button id="btn-open-rules-game" type="button" title="Règles" class="btn-3d w-9 h-9 rounded-xl bg-slate-800/90 border border-white/15 flex items-center justify-center text-base">📖</button>
         <button id="btn-request-restart" type="button" title="Quitter" class="btn-3d w-9 h-9 rounded-xl bg-slate-800/90 border border-white/15 flex items-center justify-center text-base">🔄</button>
@@ -840,6 +873,13 @@
       { emoji: '🚀', bg: 'bg-sky-500/30 border-sky-400/50' }
     ];
     const DEFAULT_NAMES = ['Maman', 'Papa', 'Léo', 'Emma', 'Chloé'];
+    const AI_BOT_NAMES = ['Nova', 'Atlas', 'Echo', 'Pixel', 'Orion'];
+    const AI_LEVELS = [
+      { key: 'easy', label: 'Débutant' },
+      { key: 'medium', label: 'Confirmé' },
+      { key: 'hard', label: 'Expert' }
+    ];
+    const DICE_SUM_WAYS = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 7: 6, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
 
     /* ============================================================
        2. SYNTHÉTISEUR AUDIO WEB AUDIO API (100 % AUTONOME)
@@ -2536,12 +2576,54 @@
         }
       },
 
+      addBotToLobby(level = 'medium') {
+        if (this.role !== 'HOST') return;
+        if (this.lobbyPeers.length >= 5) {
+          this.showAlert(this.transport === 'OFFLINE' ? 'OFFLINE' : 'WIFI', 'Salon complet (5 joueurs maximum).', 'error');
+          return;
+        }
+        const usedNames = new Set(this.lobbyPeers.map(p => p.name));
+        const usedAvatars = new Set(this.lobbyPeers.map(p => p.avatarIdx));
+        const name = AI_BOT_NAMES.find(n => !usedNames.has(n)) || `Bot ${this.lobbyPeers.length}`;
+        let avatarIdx = AVATAR_PRESETS.findIndex((_, i) => !usedAvatars.has(i));
+        if (avatarIdx === -1) avatarIdx = this.lobbyPeers.length % AVATAR_PRESETS.length;
+
+        const botPeer = {
+          id: this.lobbyPeers.length,
+          token: `bot_${Date.now().toString(36)}_${this.lobbyPeers.length}`,
+          name,
+          avatarIdx,
+          isHost: false,
+          isBot: true,
+          botLevel: normalizeDifficulty(level),
+          connected: true,
+          send: () => {},
+          close: () => {}
+        };
+        this.lobbyPeers.push(botPeer);
+        SoundEngine.init();
+        SoundEngine.playCross(this.lobbyPeers.length);
+        this.broadcastLobbyState();
+        this.renderLobbyLists();
+      },
+
+      removeBotFromLobby(botId) {
+        if (this.role !== 'HOST') return;
+        this.lobbyPeers = this.lobbyPeers.filter(p => !(p.isBot && p.id === botId));
+        this.lobbyPeers.forEach((p, idx) => { p.id = idx; });
+        SoundEngine.playUndo();
+        this.broadcastLobbyState();
+        this.renderLobbyLists();
+      },
+
       broadcastLobbyState() {
         const publicPlayers = this.lobbyPeers.map(p => ({
           id: p.id,
           name: p.name,
           avatarIdx: p.avatarIdx,
           isHost: p.isHost,
+          isBot: Boolean(p.isBot),
+          botLevel: p.botLevel || 'medium',
           connected: p.connected
         }));
         this.lobbyPeers.forEach(p => {
@@ -2566,6 +2648,8 @@
             id: p.id,
             name: p.name,
             avatarIdx: p.avatarIdx,
+            isBot: Boolean(p.isBot),
+            botLevel: p.botLevel || 'medium',
             rows: p.rows,
             locks: p.locks,
             penalties: p.penalties,
@@ -2593,30 +2677,44 @@
       },
 
       renderLobbyLists() {
+        const isHost = this.role === 'HOST';
+        const levelLabel = (lvl) => (AI_LEVELS.find(l => l.key === lvl) || AI_LEVELS[1]).label;
         const html = this.lobbyPeers.map(p => {
           const av = AVATAR_PRESETS[(p.avatarIdx || 0) % AVATAR_PRESETS.length];
           return `
             <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-800/85 border border-white/10">
-              <div class="flex items-center gap-2.5">
-                <span class="w-8 h-8 rounded-lg ${av.bg} border text-lg flex items-center justify-center leading-none">${av.emoji}</span>
-                <div class="font-bold text-sm text-white flex items-center gap-1.5">
-                  ${escapeHtml(p.name)}
+              <div class="flex items-center gap-2.5 min-w-0">
+                <span class="w-8 h-8 rounded-lg ${av.bg} border text-lg flex items-center justify-center leading-none shrink-0">${av.emoji}</span>
+                <div class="font-bold text-sm text-white flex items-center gap-1.5 truncate">
+                  <span class="truncate">${escapeHtml(p.name)}</span>
                   ${p.isHost ? '<span class="px-1.5 py-0.5 rounded text-[9px] uppercase bg-amber-400/20 text-amber-300 border border-amber-400/30">Hôte</span>' : ''}
+                  ${p.isBot ? `<span class="px-1.5 py-0.5 rounded text-[9px] uppercase bg-violet-400/20 text-violet-300 border border-violet-400/35">IA • ${levelLabel(p.botLevel)}</span>` : ''}
                 </div>
               </div>
-              <span class="text-xs font-bold ${p.connected ? 'text-emerald-400' : 'text-slate-500'}">
-                ${p.connected ? '● Prêt' : '○ Hors ligne'}
-              </span>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="text-xs font-bold ${p.connected ? 'text-emerald-400' : 'text-slate-500'}">
+                  ${p.isBot ? '🤖 Prête' : (p.connected ? '● Prêt' : '○ Hors ligne')}
+                </span>
+                ${isHost && p.isBot ? `<button type="button" data-remove-bot="${p.id}" class="btn-remove-bot w-6 h-6 rounded-lg bg-slate-700/80 hover:bg-rose-500/30 text-slate-300 hover:text-rose-200 text-xs font-bold flex items-center justify-center" title="Retirer cette IA">✕</button>` : ''}
+              </div>
             </div>
           `;
         }).join('');
 
         ['wifi-host-players', 'wifi-guest-players', 'offline-host-players', 'offline-guest-players'].forEach(id => {
           const el = document.getElementById(id);
-          if (el) el.innerHTML = html;
+          if (el) {
+            el.innerHTML = html;
+            if (isHost) {
+              el.querySelectorAll('.btn-remove-bot').forEach(btn => {
+                btn.addEventListener('click', () => this.removeBotFromLobby(Number(btn.dataset.removeBot)));
+              });
+            }
+          }
         });
 
         const ready = this.lobbyPeers.length >= 2;
+        const full = this.lobbyPeers.length >= 5;
         const countStr = `${this.lobbyPeers.length} / 5`;
 
         const wifiCount = document.getElementById('wifi-host-count');
@@ -2626,6 +2724,8 @@
           wifiStart.disabled = !ready;
           wifiStart.textContent = ready ? `🎲 LANCER (${this.lobbyPeers.length} joueurs) !` : '🎲 En attente (min. 2)';
         }
+        const wifiAddBot = document.getElementById('btn-wifi-add-bot');
+        if (wifiAddBot) wifiAddBot.disabled = full;
 
         const offCount = document.getElementById('offline-host-count');
         if (offCount) offCount.textContent = countStr;
@@ -2635,12 +2735,13 @@
           offStart.textContent = ready ? `🎲 LANCER (${this.lobbyPeers.length} joueurs) !` : '🎲 En attente (min. 2)';
         }
         const offAddBtn = document.getElementById('btn-offline-add-guest');
-        if (offAddBtn) {
-          offAddBtn.disabled = this.lobbyPeers.length >= 5;
-        }
+        if (offAddBtn) offAddBtn.disabled = full;
+        const offAddBot = document.getElementById('btn-offline-add-bot');
+        if (offAddBot) offAddBot.disabled = full;
       },
 
       disconnect(clearAlerts = true) {
+        if (typeof AIScheduler !== 'undefined') AIScheduler.clear();
         QRScanner.close();
         this.cleanupPendingOfflinePc();
         try { if (this.wifiHostConn) this.wifiHostConn.close(); } catch (_) {}
@@ -2671,12 +2772,13 @@
     const SetupState = {
       tab: 'LOCAL', // 'LOCAL' | 'WIFI' | 'OFFLINE'
       count: 2,
+      aiSpeed: 'normal', // 'normal' | 'fast'
       players: [
-        { name: DEFAULT_NAMES[0], avatarIdx: 0 },
-        { name: DEFAULT_NAMES[1], avatarIdx: 1 },
-        { name: DEFAULT_NAMES[2], avatarIdx: 2 },
-        { name: DEFAULT_NAMES[3], avatarIdx: 3 },
-        { name: DEFAULT_NAMES[4], avatarIdx: 4 }
+        { name: DEFAULT_NAMES[0], avatarIdx: 0, isBot: false, botLevel: 'medium' },
+        { name: DEFAULT_NAMES[1], avatarIdx: 1, isBot: false, botLevel: 'medium' },
+        { name: DEFAULT_NAMES[2], avatarIdx: 2, isBot: false, botLevel: 'medium' },
+        { name: DEFAULT_NAMES[3], avatarIdx: 3, isBot: false, botLevel: 'medium' },
+        { name: DEFAULT_NAMES[4], avatarIdx: 4, isBot: false, botLevel: 'medium' }
       ],
       wifiProfile: { name: DEFAULT_NAMES[0], avatarIdx: 0 },
       offlineProfile: { name: DEFAULT_NAMES[1], avatarIdx: 2 }
@@ -2684,7 +2786,7 @@
 
     const GameState = {
       mode: 'LOCAL',           // 'LOCAL' | 'MULTI_HOST' | 'MULTI_GUEST'
-      players: [],             // { id, name, avatarIdx, rows, locks, penalties, token?, connected? }
+      players: [],             // { id, name, avatarIdx, isBot, botLevel, rows, locks, penalties, token?, connected? }
       activePlayerIdx: 0,
       viewingPlayerIdx: 0,
       phase: 'ROLL',           // 'ROLL' | 'ROLLING' | 'PHASE_1' | 'PHASE_2' | 'GAME_OVER'
@@ -2700,18 +2802,21 @@
       localTempPick: null,
       selectedWhiteDieForP2: null, // 'white1' | 'white2' | null (aide tactile optionnelle Action 2)
       victoryReason: '',
-      lastAnimatedKey: null
+      lastAnimatedKey: null,
+      aiRng: null
     };
 
     function getAvatarPreset(avatarIdx) {
       return AVATAR_PRESETS[(avatarIdx || 0) % AVATAR_PRESETS.length];
     }
 
-    function createPlayerData(id, name, avatarIdx, token = null) {
+    function createPlayerData(id, name, avatarIdx, token = null, opts = {}) {
       return {
         id,
         name: name.trim() || `Joueur ${id + 1}`,
         avatarIdx: avatarIdx % AVATAR_PRESETS.length,
+        isBot: Boolean(opts.isBot),
+        botLevel: normalizeDifficulty(opts.botLevel || 'medium'),
         token,
         connected: true,
         rows: { red: [], yellow: [], green: [], blue: [] },
@@ -2719,6 +2824,266 @@
         penalties: 0
       };
     }
+
+    /* ============================================================
+       7B. MOTEUR D'ADVERSAIRES IA (FONCTION PURE DÉTERMINISTE)
+       ============================================================ */
+    function createSeededRng(seed = 1) {
+      let s = (Number(seed) >>> 0) || 1;
+      return function rng() {
+        s = (s + 0x6D2B79F5) | 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function normalizeDifficulty(difficulty) {
+      if (difficulty === 'easy' || difficulty === 'Débutant' || difficulty === 'debutant') return 'easy';
+      if (difficulty === 'hard' || difficulty === 'Expert' || difficulty === 'expert') return 'hard';
+      return 'medium';
+    }
+
+    function getLegalMovesForState(state) {
+      const moves = [];
+      if (!state || !state.player || !state.dice || !state.lockedRows) return moves;
+      const { phase, player, dice, lockedRows, isActive } = state;
+      if (phase !== 'PHASE_1' && phase !== 'PHASE_2') return moves;
+      if (phase === 'PHASE_2' && !isActive) return moves;
+
+      for (const rowDef of ROW_DEFS) {
+        if (lockedRows[rowDef.key]) continue;
+        const arr = (player.rows && player.rows[rowDef.key]) || [];
+        const rightmost = arr.length === 0 ? -1 : arr[arr.length - 1];
+        const sums = phase === 'PHASE_1'
+          ? [dice.white1 + dice.white2]
+          : (dice.white1 === dice.white2
+              ? [dice.white1 + dice[rowDef.key]]
+              : [dice.white1 + dice[rowDef.key], dice.white2 + dice[rowDef.key]]);
+
+        for (const sum of sums) {
+          const idx = rowDef.numbers.indexOf(sum);
+          if (idx === -1) continue;
+          if (idx <= rightmost) continue;
+          if (idx === 10 && arr.length < 5) continue;
+          moves.push({ row: rowDef.key, idx });
+        }
+      }
+      return moves;
+    }
+
+    function scoreAiMove(move, state, level, rng) {
+      const { player, dice, lockedRows, phase, isActive, activeCrossedInPhase1 } = state;
+      const rowDef = ROW_DEFS.find(r => r.key === move.row);
+      const arr = player.rows[move.row] || [];
+      const rightmost = arr.length === 0 ? -1 : arr[arr.length - 1];
+      const gap = move.idx - rightmost - 1;
+      const curCount = arr.length + (player.locks && player.locks[move.row] ? 1 : 0);
+      const nextCount = curCount + (move.idx === 10 ? 2 : 1);
+      const pointsGain = SCORE_TABLE[Math.min(12, nextCount)] - SCORE_TABLE[Math.min(12, curCount)];
+      const canCloseNow = move.idx === 10;
+      const r = typeof rng === 'function' ? rng : createSeededRng(1);
+
+      if (level === 'easy') {
+        return -gap * 1.4 + pointsGain * 0.6 + (canCloseNow ? 3 : 0) + (r() - 0.5) * 2.5;
+      }
+
+      if (level === 'medium') {
+        return pointsGain * 2.2 - gap * 1.85 + (canCloseNow ? 6 : 0) + (r() - 0.5) * 0.25;
+      }
+
+      let skippedProbWeight = 0;
+      for (let i = rightmost + 1; i < move.idx; i++) {
+        skippedProbWeight += (DICE_SUM_WAYS[rowDef.numbers[i]] || 1) / 36;
+      }
+      const remainingPlayableRight = Math.max(0, 9 - move.idx);
+      const maxCrossWithoutClose = arr.length + 1 + remainingPlayableRight;
+      const killsClosePotential = !canCloseNow && maxCrossWithoutClose < 5 && arr.length >= 1;
+
+      let value = pointsGain * 2.4 - gap * 1.15 - skippedProbWeight * 10.5;
+      if (canCloseNow) value += 15;
+      if (killsClosePotential) value -= 3.5;
+      if (arr.length >= 3 && move.idx >= 7 && !killsClosePotential) value += 2.5;
+      if (arr.length >= 4 && move.idx >= 8 && !killsClosePotential) value += 4.0;
+      if (arr.length === 0 && gap >= 2) value -= 2.2;
+
+      if (phase === 'PHASE_1' && isActive) {
+        const p2Moves = getLegalMovesForState({
+          phase: 'PHASE_2',
+          player,
+          dice,
+          lockedRows,
+          isActive: true,
+          activeCrossedInPhase1: false
+        });
+        const hasGoodP2 = p2Moves.some(m => {
+          const rArr = player.rows[m.row] || [];
+          const rm = rArr.length === 0 ? -1 : rArr[rArr.length - 1];
+          return (m.idx - rm - 1) <= 2;
+        });
+        if (!hasGoodP2 && gap <= 3) value += 3.2;
+      }
+
+      if (phase === 'PHASE_2' && !activeCrossedInPhase1) {
+        const pen = player.penalties || 0;
+        value += pen >= 3 ? 13 : pen === 2 ? 8.5 : 6.5;
+      }
+
+      return value + (r() - 0.5) * 0.05;
+    }
+
+    /** Fonction pure déterministe : retourne { row, idx } légal ou null. */
+    function chooseMove(state, difficulty = 'medium', rng = null) {
+      const level = normalizeDifficulty(difficulty);
+      const rand = typeof rng === 'function' ? rng : createSeededRng(1);
+      const legalMoves = getLegalMovesForState(state);
+      if (legalMoves.length === 0) return null;
+
+      let bestMove = null;
+      let bestScore = -Infinity;
+      for (const m of legalMoves) {
+        const s = scoreAiMove(m, state, level, rand);
+        if (s > bestScore) {
+          bestScore = s;
+          bestMove = m;
+        }
+      }
+
+      const arr = state.player.rows[bestMove.row] || [];
+      const rightmost = arr.length === 0 ? -1 : arr[arr.length - 1];
+      const bestGap = bestMove.idx - rightmost - 1;
+
+      if (level === 'easy') {
+        if (state.phase === 'PHASE_2' && !state.activeCrossedInPhase1) return bestMove;
+        if (bestGap <= 4) return bestMove;
+        return rand() < 0.4 ? bestMove : null;
+      }
+
+      if (level === 'medium') {
+        const threshold = (state.phase === 'PHASE_2' && !state.activeCrossedInPhase1) ? -7.5 : 0.5;
+        return bestScore > threshold ? bestMove : null;
+      }
+
+      return bestScore > 0 ? bestMove : null;
+    }
+
+    function buildAiDecisionState(player, phase) {
+      const activeP = GameState.players[GameState.activePlayerIdx];
+      return {
+        phase,
+        player: {
+          rows: player.rows,
+          locks: player.locks,
+          penalties: player.penalties
+        },
+        dice: { ...GameState.dice },
+        lockedRows: { ...GameState.lockedRows },
+        isActive: Boolean(activeP && activeP.id === player.id),
+        activeCrossedInPhase1: Boolean(GameState.activeCrossedInPhase1),
+        lockedCount: getLockedCount()
+      };
+    }
+
+    const AIScheduler = {
+      timers: [],
+
+      clear() {
+        this.timers.forEach(id => clearTimeout(id));
+        this.timers = [];
+      },
+
+      after(ms, fn) {
+        const factor = SetupState.aiSpeed === 'fast' ? 0.36 : 1;
+        const id = setTimeout(() => {
+          this.timers = this.timers.filter(t => t !== id);
+          fn();
+        }, Math.max(80, Math.round(ms * factor)));
+        this.timers.push(id);
+      },
+
+      schedule() {
+        this.clear();
+        if (GameState.mode === 'MULTI_GUEST') return;
+        if (GameState.phase === 'GAME_OVER' || GameState.phase === 'ROLLING') return;
+
+        const activeP = GameState.players[GameState.activePlayerIdx];
+        if (!activeP) return;
+
+        if (GameState.phase === 'ROLL' && activeP.isBot) {
+          this.after(720, () => {
+            if (GameState.phase !== 'ROLL') return;
+            const cur = GameState.players[GameState.activePlayerIdx];
+            if (cur && cur.id === activeP.id && cur.isBot) triggerDiceRoll(true);
+          });
+          return;
+        }
+
+        if (GameState.phase === 'PHASE_1') {
+          if (GameState.mode === 'MULTI_HOST') {
+            const pendingBots = GameState.players.filter(p => p.isBot && GameState.phase1Done[p.id] && !GameState.phase1Done[p.id].acted);
+            pendingBots.forEach((bot, idx) => {
+              this.after(620 + idx * 360, () => {
+                if (GameState.phase !== 'PHASE_1') return;
+                const rec = GameState.phase1Done[bot.id];
+                if (!rec || rec.acted) return;
+                const pick = chooseMove(buildAiDecisionState(bot, 'PHASE_1'), bot.botLevel, GameState.aiRng);
+                hostProcessPhase1Confirm(bot.id, pick);
+              });
+            });
+          } else {
+            const vp = GameState.players[GameState.viewingPlayerIdx];
+            const rec = vp && GameState.phase1Done[vp.id];
+            if (vp && vp.isBot && rec && !rec.acted) {
+              this.after(680, () => {
+                if (GameState.phase !== 'PHASE_1') return;
+                const curVp = GameState.players[GameState.viewingPlayerIdx];
+                if (!curVp || curVp.id !== vp.id || !curVp.isBot) return;
+                const curRec = GameState.phase1Done[curVp.id];
+                if (!curRec || curRec.acted) return;
+                const pick = chooseMove(buildAiDecisionState(curVp, 'PHASE_1'), curVp.botLevel, GameState.aiRng);
+                if (pick) {
+                  curRec.pick = pick;
+                  GameState.lastAnimatedKey = `${curVp.id}:${pick.row}:${pick.idx}`;
+                  SoundEngine.playCross(getRowCrossCount(curVp, pick.row, pick));
+                  renderAll();
+                  this.after(420, () => {
+                    if (GameState.phase === 'PHASE_1' && GameState.players[GameState.viewingPlayerIdx]?.id === curVp.id) {
+                      confirmPhase1CurrentPlayer();
+                    }
+                  });
+                } else {
+                  confirmPhase1CurrentPlayer();
+                }
+              });
+            }
+          }
+          return;
+        }
+
+        if (GameState.phase === 'PHASE_2' && activeP.isBot && activeP.penalties < 4) {
+          this.after(700, () => {
+            if (GameState.phase !== 'PHASE_2') return;
+            const cur = GameState.players[GameState.activePlayerIdx];
+            if (!cur || cur.id !== activeP.id || !cur.isBot || cur.penalties >= 4) return;
+            const pick = chooseMove(buildAiDecisionState(cur, 'PHASE_2'), cur.botLevel, GameState.aiRng);
+            if (pick) {
+              GameState.phase2Pick = pick;
+              GameState.lastAnimatedKey = `${cur.id}:${pick.row}:${pick.idx}`;
+              SoundEngine.playCross(getRowCrossCount(cur, pick.row, pick));
+              if (GameState.mode === 'MULTI_HOST') NetManager.broadcastGameState();
+              renderAll();
+              this.after(440, () => {
+                if (GameState.phase === 'PHASE_2' && GameState.players[GameState.activePlayerIdx]?.id === cur.id) {
+                  hostProcessPhase2Confirm(pick);
+                }
+              });
+            } else {
+              hostProcessPhase2Confirm(null);
+            }
+          });
+        }
+      }
+    };
 
     function getRowCrossCount(player, rowKey, tempPick = null) {
       let count = player.rows[rowKey].length + (player.locks[rowKey] ? 1 : 0);
@@ -2755,7 +3120,7 @@
     function canInteractWithViewedSheet() {
       if (GameState.phase !== 'PHASE_1' && GameState.phase !== 'PHASE_2') return false;
       const player = GameState.players[GameState.viewingPlayerIdx];
-      if (!player) return false;
+      if (!player || player.isBot) return false;
       if (!NetManager.isMulti()) return true;
 
       if (player.id !== NetManager.myPlayerId) return false;
@@ -2841,20 +3206,29 @@
        8. DÉROULEMENT DES TOURS (LOCAL + MULTI WI-FI & HORS-LIGNE)
        ============================================================ */
     function startNewGame(mode = 'LOCAL') {
+      AIScheduler.clear();
       SoundEngine.init();
       GameState.mode = mode;
       GameState.players = [];
+      GameState.aiRng = createSeededRng(Date.now());
 
       if (mode === 'MULTI_HOST') {
         NetManager.lobbyPeers.forEach((lp, idx) => {
           lp.id = idx;
-          GameState.players.push(createPlayerData(idx, lp.name, lp.avatarIdx, lp.token));
+          GameState.players.push(createPlayerData(idx, lp.name, lp.avatarIdx, lp.token, {
+            isBot: lp.isBot,
+            botLevel: lp.botLevel
+          }));
         });
         NetManager.myPlayerId = 0;
       } else {
         NetManager.disconnect();
         for (let i = 0; i < SetupState.count; i++) {
-          GameState.players.push(createPlayerData(i, SetupState.players[i].name, SetupState.players[i].avatarIdx));
+          const sp = SetupState.players[i];
+          GameState.players.push(createPlayerData(i, sp.name, sp.avatarIdx, null, {
+            isBot: i > 0 && Boolean(sp.isBot),
+            botLevel: sp.botLevel
+          }));
         }
       }
 
@@ -2882,6 +3256,7 @@
 
       renderAll();
       showToast(`🎲 Tirage au sort : ${av.emoji} ${firstPlayer.name} commence !`, 2600);
+      AIScheduler.schedule();
     }
 
     function openGameArenaUI() {
@@ -2975,8 +3350,15 @@
       }
 
       if (GameState.mode === 'MULTI_HOST' && !fromRemote) {
-        if (GameState.players[GameState.activePlayerIdx].id !== NetManager.myPlayerId) return;
+        const activeP = GameState.players[GameState.activePlayerIdx];
+        if (!activeP || activeP.id !== NetManager.myPlayerId) return;
       }
+      if (GameState.mode === 'LOCAL' && !fromRemote) {
+        const activeP = GameState.players[GameState.activePlayerIdx];
+        if (activeP && activeP.isBot) return;
+      }
+
+      AIScheduler.clear();
 
       GameState.phase = 'ROLLING';
       renderAll();
@@ -3017,6 +3399,7 @@
         showToast(`⚪ Action 1 : Dés blancs = ${whiteSum} (Pour tous)`, 2200);
       }
       renderAll(true);
+      AIScheduler.schedule();
     }
 
     function handleCellTap(rowKey, idx, domElement) {
@@ -3198,6 +3581,7 @@
         GameState.viewingPlayerIdx = nextUnactedIdx;
         GameState.lastAnimatedKey = null;
         renderAll(true);
+        AIScheduler.schedule();
       } else {
         finalizePhase1();
       }
@@ -3238,6 +3622,7 @@
       }
       showToast(`🎨 Action 2 : ${av.emoji} ${activeP.name} (Blanc + Couleur)`, 2000);
       renderAll(true);
+      AIScheduler.schedule();
     }
 
     function hostProcessPhase2Confirm(pick) {
@@ -3302,6 +3687,8 @@
         }
 
         if (activePlayer.penalties >= 4) {
+          AIScheduler.clear();
+          GameState.phase = 'GAME_OVER';
           renderAll();
           setTimeout(() => endGame(`${activePlayer.name} a atteint 4 coups manqués !`), 650);
           return;
@@ -3326,6 +3713,7 @@
       }
       showToast(`🎲 Au tour de ${nextAv.emoji} ${nextP.name} !`, 1800);
       renderAll(true);
+      AIScheduler.schedule();
     }
 
     function confirmPhase2() {
@@ -3356,6 +3744,7 @@
     }
 
     function endGame(reasonText) {
+      AIScheduler.clear();
       GameState.phase = 'GAME_OVER';
       GameState.victoryReason = reasonText;
       DiceArena3D.highlightDice('ROLL');
@@ -3401,6 +3790,7 @@
                 <span>${medal}</span>
                 <span>${av.emoji}</span>
                 <span>${escapeHtml(r.player.name)}</span>
+                ${r.player.isBot ? '<span class="px-1.5 py-0.5 rounded text-[9px] uppercase bg-violet-400/20 text-violet-300 border border-violet-400/35">IA</span>' : ''}
               </div>
               <div class="font-display font-bold text-xl ${idx === 0 ? 'text-amber-300' : 'text-white'}">${r.total} pts</div>
             </div>
@@ -3444,6 +3834,7 @@
     }
 
     function returnToSetupScreen() {
+      AIScheduler.clear();
       NetManager.disconnect();
       GameState.mode = 'LOCAL';
       document.getElementById('victory-modal').classList.add('hidden');
@@ -3524,19 +3915,57 @@
 
       const list = document.getElementById('player-inputs-list');
       list.innerHTML = '';
+      let hasAnyBot = false;
       for (let i = 0; i < SetupState.count; i++) {
         const p = SetupState.players[i];
+        if (i > 0 && p.isBot) hasAnyBot = true;
         const av = getAvatarPreset(p.avatarIdx);
         const row = document.createElement('div');
-        row.className = 'flex items-center gap-2 bg-slate-800/80 border border-white/10 rounded-2xl p-2';
+        row.className = 'flex flex-col gap-1.5 bg-slate-800/80 border border-white/10 rounded-2xl p-2';
         row.innerHTML = `
-          <button type="button" data-idx="${i}" class="avatar-cycle-btn btn-3d w-11 h-11 rounded-xl ${av.bg} border text-2xl flex items-center justify-center shrink-0">
-            ${av.emoji}
-          </button>
-          <input type="text" maxlength="14" data-idx="${i}" value="${escapeHtml(p.name)}" placeholder="Joueur ${i + 1}"
-            class="player-name-input flex-1 bg-transparent text-white font-semibold text-base px-2 py-1.5 rounded-lg focus:outline-none focus:bg-slate-900/70" />
+          <div class="flex items-center gap-2">
+            <button type="button" data-idx="${i}" class="avatar-cycle-btn btn-3d w-11 h-11 rounded-xl ${av.bg} border text-2xl flex items-center justify-center shrink-0">
+              ${av.emoji}
+            </button>
+            <input type="text" maxlength="14" data-idx="${i}" value="${escapeHtml(p.name)}" placeholder="Joueur ${i + 1}"
+              class="player-name-input flex-1 min-w-0 bg-transparent text-white font-semibold text-base px-2 py-1.5 rounded-lg focus:outline-none focus:bg-slate-900/70" />
+            ${i > 0 ? `
+              <button type="button" data-idx="${i}" class="bot-toggle-btn btn-3d px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0 border ${
+                p.isBot
+                  ? 'bg-violet-500/25 border-violet-400/50 text-violet-200'
+                  : 'bg-slate-900/80 border-white/15 text-slate-300'
+              }">
+                ${p.isBot ? '🤖 IA' : '👤 Humain'}
+              </button>
+            ` : '<span class="px-2 py-1 rounded-lg text-[10px] font-bold uppercase bg-amber-400/15 text-amber-300 border border-amber-400/30 shrink-0">Vous</span>'}
+          </div>
+          ${i > 0 && p.isBot ? `
+            <div class="flex items-center justify-between gap-1.5 pl-13 pt-0.5">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-violet-300/80">Niveau IA</span>
+              <div class="grid grid-cols-3 gap-1 flex-1 max-w-[230px]">
+                ${AI_LEVELS.map(lvl => `
+                  <button type="button" data-idx="${i}" data-lvl="${lvl.key}" class="bot-level-btn py-1 px-1.5 rounded-lg text-[11px] font-bold border transition-all ${
+                    p.botLevel === lvl.key
+                      ? 'bg-violet-500 text-white border-violet-300 shadow'
+                      : 'bg-slate-900/70 text-slate-300 border-white/10'
+                  }">${lvl.label}</button>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
         `;
         list.appendChild(row);
+      }
+
+      const speedBar = document.getElementById('local-ai-speed-bar');
+      if (speedBar) {
+        speedBar.classList.toggle('hidden', !hasAnyBot);
+        speedBar.querySelectorAll('.ai-speed-setup-btn').forEach(btn => {
+          const active = btn.dataset.aispeed === SetupState.aiSpeed;
+          btn.className = `ai-speed-setup-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+            active ? 'bg-violet-500 text-white border-violet-300' : 'bg-slate-900 text-slate-300 border-white/10'
+          }`;
+        });
       }
 
       list.querySelectorAll('.avatar-cycle-btn').forEach(btn => {
@@ -3550,6 +3979,31 @@
       list.querySelectorAll('.player-name-input').forEach(inp => {
         inp.addEventListener('input', (e) => {
           SetupState.players[Number(inp.dataset.idx)].name = e.target.value;
+        });
+      });
+
+      list.querySelectorAll('.bot-toggle-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.idx);
+          const p = SetupState.players[idx];
+          p.isBot = !p.isBot;
+          if (p.isBot) {
+            if (DEFAULT_NAMES.includes(p.name.trim()) || !p.name.trim()) {
+              const used = new Set(SetupState.players.map((x, j) => (j !== idx ? x.name : '')));
+              p.name = AI_BOT_NAMES.find(n => !used.has(n)) || `Bot ${idx}`;
+            }
+          } else if (AI_BOT_NAMES.includes(p.name.trim())) {
+            p.name = DEFAULT_NAMES[idx] || `Joueur ${idx + 1}`;
+          }
+          renderSetupScreen();
+        });
+      });
+
+      list.querySelectorAll('.bot-level-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.idx);
+          SetupState.players[idx].botLevel = btn.dataset.lvl;
+          renderSetupScreen();
         });
       });
     }
@@ -3577,6 +4031,13 @@
       } else {
         netBadge.classList.add('hidden');
         netBadge.classList.remove('flex');
+      }
+
+      const aiSpeedBtn = document.getElementById('btn-toggle-ai-speed');
+      if (aiSpeedBtn) {
+        const hasBot = GameState.players.some(p => p.isBot);
+        aiSpeedBtn.classList.toggle('hidden', !hasBot || GameState.mode === 'MULTI_GUEST');
+        aiSpeedBtn.textContent = SetupState.aiSpeed === 'fast' ? '⚡ 2.5x' : '🤖 1x';
       }
 
       const strip = document.getElementById('players-strip');
@@ -3609,7 +4070,10 @@
             }">
             <span class="w-6 h-6 rounded-lg ${av.bg} border text-sm flex items-center justify-center leading-none">${av.emoji}</span>
             <div class="text-left leading-tight">
-              <div class="text-[11px] font-bold text-white max-w-[78px] truncate">${escapeHtml(p.name)}${isMe ? ' (Moi)' : ''}</div>
+              <div class="text-[11px] font-bold text-white max-w-[92px] truncate flex items-center gap-1">
+                <span class="truncate">${escapeHtml(p.name)}${isMe ? ' (Moi)' : ''}</span>
+                ${p.isBot ? '<span class="px-1 rounded text-[8px] uppercase bg-violet-400/25 text-violet-200 border border-violet-400/40 shrink-0">IA</span>' : ''}
+              </div>
               <div class="text-[10px] font-bold text-amber-300">${score} pts</div>
             </div>
             ${statusDot}
@@ -3643,7 +4107,7 @@
       const activeP = GameState.players[GameState.activePlayerIdx];
       const pillText = document.getElementById('phase-pill-text');
       const rollOverlay = document.getElementById('roll-tap-overlay');
-      const isMyTurnToRoll = !NetManager.isMulti() || activeP.id === NetManager.myPlayerId;
+      const isMyTurnToRoll = !activeP.isBot && (!NetManager.isMulti() || activeP.id === NetManager.myPlayerId);
 
       if (GameState.phase === 'ROLL') {
         pillText.textContent = `Tour de ${activeP.name} • À lancer`;
@@ -3754,7 +4218,11 @@
       document.getElementById('sheet-player-name').textContent = player.name;
 
       const roleBadge = document.getElementById('sheet-role-badge');
-      if (isViewingActive) {
+      if (player.isBot) {
+        const lvlLabel = (AI_LEVELS.find(l => l.key === player.botLevel) || AI_LEVELS[1]).label;
+        roleBadge.textContent = `IA • ${lvlLabel}`;
+        roleBadge.className = 'px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-violet-400/20 text-violet-300 border border-violet-400/35';
+      } else if (isViewingActive) {
         roleBadge.textContent = 'Joueur actif';
         roleBadge.className = 'px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-amber-400/20 text-amber-300 border border-amber-400/35';
       } else if (NetManager.isMulti() && player.id === NetManager.myPlayerId) {
@@ -3917,7 +4385,13 @@
       const activeAv = getAvatarPreset(activePlayer.avatarIdx);
 
       if (GameState.phase === 'ROLL') {
-        if (isMyTurn) {
+        if (activePlayer.isBot) {
+          dock.innerHTML = `
+            <button type="button" disabled class="btn-3d btn-slate w-full py-3.5 sm:py-4 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2">
+              <span>🤖</span> ${activeAv.emoji} ${escapeHtml(activePlayer.name)} (IA) prépare son lancer...
+            </button>
+          `;
+        } else if (isMyTurn) {
           dock.innerHTML = `
             <button id="dock-btn-roll" type="button" class="btn-3d btn-gold w-full py-3.5 sm:py-4 rounded-2xl font-display font-bold text-lg sm:text-xl flex items-center justify-center gap-2">
               <span>🎲</span> LANCER LES DÉS${!isMulti ? ` (${escapeHtml(activePlayer.name)})` : ' !'}
@@ -4000,6 +4474,15 @@
         }
 
         const rec = GameState.phase1Done[viewingPlayer.id];
+        if (viewingPlayer.isBot) {
+          const vpAv = getAvatarPreset(viewingPlayer.avatarIdx);
+          dock.innerHTML = `
+            <button type="button" disabled class="btn-3d btn-slate w-full py-3.5 rounded-2xl font-display font-bold text-base flex items-center justify-center gap-2">
+              <span>🤖</span> ${vpAv.emoji} ${escapeHtml(viewingPlayer.name)} (IA) évalue les dés blancs...
+            </button>
+          `;
+          return;
+        }
         const hasPick = Boolean(rec && rec.pick);
         const remainingCount = GameState.phase1Order.filter(idx => !GameState.phase1Done[GameState.players[idx].id].acted).length;
         const nextLabel = remainingCount > 1 ? 'Joueur suivant →' : 'Passer à l’Action 2 →';
@@ -4027,10 +4510,10 @@
           });
         }
       } else if (GameState.phase === 'PHASE_2') {
-        if (isMulti && !isMyTurn) {
+        if (activePlayer.isBot || (isMulti && !isMyTurn)) {
           dock.innerHTML = `
             <button type="button" disabled class="btn-3d btn-slate w-full py-3.5 rounded-2xl font-display font-bold text-base">
-              🎨 ${activeAv.emoji} ${escapeHtml(activePlayer.name)} joue Blanc + Couleur...
+              ${activePlayer.isBot ? '🤖' : '🎨'} ${activeAv.emoji} ${escapeHtml(activePlayer.name)}${activePlayer.isBot ? ' (IA)' : ''} joue Blanc + Couleur...
             </button>
           `;
           return;
@@ -4136,8 +4619,18 @@
         });
       });
       document.getElementById('btn-start-local').addEventListener('click', () => startNewGame('LOCAL'));
+      document.querySelectorAll('.ai-speed-setup-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          SetupState.aiSpeed = btn.dataset.aispeed === 'fast' ? 'fast' : 'normal';
+          renderSetupScreen();
+        });
+      });
 
       // Mode 2 : Multi Wi-Fi
+      document.getElementById('btn-wifi-add-bot').addEventListener('click', () => {
+        const lvl = document.getElementById('wifi-bot-level').value;
+        NetManager.addBotToLobby(lvl);
+      });
       document.getElementById('wifi-avatar-btn').addEventListener('click', () => {
         SetupState.wifiProfile.avatarIdx = (SetupState.wifiProfile.avatarIdx + 1) % AVATAR_PRESETS.length;
         renderSetupScreen();
@@ -4192,6 +4685,10 @@
       document.getElementById('btn-offline-add-guest').addEventListener('click', () => {
         SoundEngine.init();
         NetManager.createOfflineOfferForGuest();
+      });
+      document.getElementById('btn-offline-add-bot').addEventListener('click', () => {
+        const lvl = document.getElementById('offline-bot-level').value;
+        NetManager.addBotToLobby(lvl);
       });
       document.getElementById('btn-offline-cancel-pair').addEventListener('click', () => {
         NetManager.cleanupPendingOfflinePc();
@@ -4267,6 +4764,11 @@
           GameState.viewingPlayerIdx = NetManager.myPlayerId;
           renderAll(true);
         }
+      });
+      document.getElementById('btn-toggle-ai-speed').addEventListener('click', () => {
+        SetupState.aiSpeed = SetupState.aiSpeed === 'fast' ? 'normal' : 'fast';
+        renderHeaderAndPlayersStrip();
+        showToast(SetupState.aiSpeed === 'fast' ? '⚡ Vitesse IA rapide (2.5x)' : '🤖 Vitesse IA normale (1x)', 1400);
       });
       document.getElementById('btn-toggle-sound').addEventListener('click', () => {
         SoundEngine.enabled = !SoundEngine.enabled;
