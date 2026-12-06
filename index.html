@@ -2,8 +2,16 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Qwixx 3D — Jeu de Société en Famille (4 Modes)</title>
+
+  <!-- PWA & Métadonnées iOS / Android (chemins relatifs) -->
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <meta name="theme-color" content="#0b1a4a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Qwixx 3D" />
 
   <!-- Icônes & Favicons (chemins relatifs pour compatibilité / et sous-chemin) -->
   <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
@@ -293,6 +301,35 @@
       display: block;
       border-radius: 0.5rem;
     }
+
+    /* Zones sûres encoches / Dynamic Island / barre d'accueil iOS & Android */
+    .safe-screen-pad {
+      padding-top: max(0.75rem, env(safe-area-inset-top));
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+      padding-left: max(0.75rem, env(safe-area-inset-left));
+      padding-right: max(0.75rem, env(safe-area-inset-right));
+    }
+    .safe-header-pad {
+      padding-top: max(0.625rem, env(safe-area-inset-top));
+      padding-left: max(0.75rem, env(safe-area-inset-left));
+      padding-right: max(0.75rem, env(safe-area-inset-right));
+    }
+    .safe-bottom-dock {
+      padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+      padding-left: max(0.75rem, env(safe-area-inset-left));
+      padding-right: max(0.75rem, env(safe-area-inset-right));
+    }
+    .safe-game-main {
+      padding-bottom: calc(7rem + env(safe-area-inset-bottom));
+    }
+    @media (min-width: 640px) {
+      .safe-game-main {
+        padding-bottom: calc(8rem + env(safe-area-inset-bottom));
+      }
+    }
+    .safe-top-float {
+      top: max(1rem, env(safe-area-inset-top));
+    }
   </style>
 </head>
 <body class="antialiased selection:bg-amber-400 selection:text-slate-900">
@@ -301,14 +338,27 @@
   <canvas id="fx-canvas"></canvas>
 
   <!-- Bannière Toast -->
-  <div id="toast-banner" class="fixed top-4 left-1/2 -translate-x-1/2 z-[90] pointer-events-none opacity-0 transition-all duration-300 scale-90">
+  <div id="toast-banner" class="fixed safe-top-float left-1/2 -translate-x-1/2 z-[90] pointer-events-none opacity-0 transition-all duration-300 scale-90">
     <div id="toast-content" class="px-4 py-2 rounded-full font-display font-bold text-xs sm:text-sm shadow-2xl border border-white/25 backdrop-blur-md bg-slate-900/95 text-white whitespace-nowrap"></div>
+  </div>
+
+  <!-- Bandeau discret de mise à jour PWA -->
+  <div id="pwa-update-banner" role="status" aria-live="polite" class="hidden fixed safe-top-float left-1/2 -translate-x-1/2 z-[92] w-[calc(100%-1.5rem)] max-w-md">
+    <div class="flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-slate-900/95 border border-amber-400/50 shadow-2xl backdrop-blur-md text-xs text-slate-100">
+      <span class="font-semibold truncate">✨ Nouvelle version disponible</span>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btn-pwa-reload" type="button" class="btn-3d btn-gold px-3 py-1 rounded-xl font-display font-bold text-xs">
+          Recharger
+        </button>
+        <button id="btn-pwa-dismiss-update" type="button" aria-label="Fermer" class="w-6 h-6 rounded-lg bg-slate-800 text-slate-300 text-xs font-bold flex items-center justify-center">✕</button>
+      </div>
+    </div>
   </div>
 
   <!-- ============================================================
        ÉCRAN 1 : ACCUEIL & CONFIGURATION (3 MODES DE JEU)
        ============================================================ -->
-  <section id="setup-screen" class="min-h-[100dvh] flex flex-col items-center justify-center p-3 sm:p-6">
+  <section id="setup-screen" class="min-h-[100dvh] flex flex-col items-center justify-center safe-screen-pad sm:p-6">
     <div class="w-full max-w-md bg-slate-900/85 backdrop-blur-xl border border-white/15 rounded-3xl p-4 sm:p-6 shadow-2xl">
       <!-- En-tête Logo -->
       <div class="text-center mb-4">
@@ -712,6 +762,16 @@
           <span>📖</span> Règles (30s)
         </button>
       </div>
+
+      <!-- Installation PWA (masquée en mode standalone ou si non supportée) -->
+      <div id="pwa-install-container" class="hidden mt-2">
+        <button id="btn-pwa-install" type="button" class="hidden btn-3d w-full py-2 px-3 rounded-2xl bg-sky-500/15 border border-sky-400/35 text-sky-200 font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5">
+          <span>📲</span> Installer
+        </button>
+        <div id="ios-install-hint" class="hidden px-3 py-2 rounded-2xl bg-sky-500/10 border border-sky-400/25 text-sky-200 text-[11px] text-center leading-snug">
+          📲 Installer sur iPhone/iPad : <strong>Partager</strong> → <strong>Sur l'écran d'accueil</strong>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -765,9 +825,9 @@
   <!-- ============================================================
        ÉCRAN 2 : PLATEAU DE JEU PRINCIPAL
        ============================================================ -->
-  <main id="game-screen" class="hidden min-h-[100dvh] flex flex-col max-w-2xl mx-auto pb-28 sm:pb-32">
+  <main id="game-screen" class="hidden min-h-[100dvh] flex flex-col max-w-2xl mx-auto safe-game-main">
     <!-- Barre supérieure -->
-    <header class="flex flex-wrap items-center justify-between gap-1.5 px-3 pt-2.5 pb-1">
+    <header class="flex flex-wrap items-center justify-between gap-1.5 safe-header-pad pb-1">
       <div class="flex items-center gap-1.5 sm:gap-2">
         <span class="font-display font-bold text-xl bg-gradient-to-r from-red-400 via-amber-300 to-blue-400 bg-clip-text text-transparent">Qwixx</span>
         <span id="locks-counter-badge" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-800 border border-white/15 text-slate-200 flex items-center gap-1">
@@ -937,7 +997,7 @@
     </section>
 
     <!-- Barre d'action fixe en bas -->
-    <div class="fixed bottom-0 left-0 right-0 z-40 px-3 pb-3 pt-2 bg-gradient-to-t from-slate-950 via-slate-950/95 to-transparent">
+    <div class="fixed bottom-0 left-0 right-0 z-40 pt-2 safe-bottom-dock bg-gradient-to-t from-slate-950 via-slate-950/95 to-transparent">
       <div id="action-dock" class="max-w-2xl mx-auto flex items-center gap-2"></div>
     </div>
   </main>
@@ -7077,15 +7137,217 @@
     }
 
     /* ============================================================
+       10b. PWA : INSTALLATION, SERVICE WORKER & MISE À JOUR
+       ============================================================ */
+    function isSwSupportedContext(loc = window.location) {
+      if (!loc) return false;
+      const proto = loc.protocol;
+      const host = loc.hostname || '';
+      if (proto === 'file:') return false;
+      if (proto === 'https:') return true;
+      if (proto === 'http:' && (host === 'localhost' || host === '127.0.0.1' || host === '[::1]')) {
+        return true;
+      }
+      return false;
+    }
+
+    function shouldSwBypassUrl(urlStr) {
+      try {
+        const url = new URL(urlStr);
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return true;
+        if (url.hostname === '0.peerjs.com' || url.hostname.endsWith('.peerjs.com')) return true;
+        if (/\/peerjs(\/|$)/.test(url.pathname)) return true;
+        return false;
+      } catch (_) {
+        return true;
+      }
+    }
+
+    function isRunningStandalone() {
+      try {
+        if (window.navigator.standalone === true) return true;
+        if (window.matchMedia && (
+          window.matchMedia('(display-mode: standalone)').matches ||
+          window.matchMedia('(display-mode: fullscreen)').matches
+        )) {
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    }
+
+    function isIosSafari() {
+      try {
+        const ua = navigator.userAgent || '';
+        const isIosDevice = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+        return isIosDevice && isSafari;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    const PwaManager = {
+      deferredPrompt: null,
+      waitingWorker: null,
+      userRequestedReload: false,
+
+      updateInstallUI() {
+        const container = document.getElementById('pwa-install-container');
+        const installBtn = document.getElementById('btn-pwa-install');
+        const iosHint = document.getElementById('ios-install-hint');
+        if (!container || !installBtn || !iosHint) return;
+
+        if (isRunningStandalone()) {
+          container.classList.add('hidden');
+          installBtn.classList.add('hidden');
+          iosHint.classList.add('hidden');
+          return;
+        }
+
+        if (this.deferredPrompt) {
+          container.classList.remove('hidden');
+          installBtn.classList.remove('hidden');
+          iosHint.classList.add('hidden');
+        } else if (isIosSafari()) {
+          container.classList.remove('hidden');
+          installBtn.classList.add('hidden');
+          iosHint.classList.remove('hidden');
+        } else {
+          container.classList.add('hidden');
+          installBtn.classList.add('hidden');
+          iosHint.classList.add('hidden');
+        }
+      },
+
+      showUpdateBanner(worker) {
+        if (!worker) return;
+        this.waitingWorker = worker;
+        const banner = document.getElementById('pwa-update-banner');
+        if (banner) banner.classList.remove('hidden');
+      },
+
+      hideUpdateBanner() {
+        const banner = document.getElementById('pwa-update-banner');
+        if (banner) banner.classList.add('hidden');
+      },
+
+      bindUI() {
+        const installBtn = document.getElementById('btn-pwa-install');
+        if (installBtn) {
+          installBtn.addEventListener('click', async () => {
+            if (!this.deferredPrompt) return;
+            const promptEvt = this.deferredPrompt;
+            this.deferredPrompt = null;
+            this.updateInstallUI();
+            try {
+              await promptEvt.prompt();
+              await promptEvt.userChoice;
+            } catch (_) {}
+          });
+        }
+
+        const reloadBtn = document.getElementById('btn-pwa-reload');
+        if (reloadBtn) {
+          reloadBtn.addEventListener('click', () => {
+            if (!this.waitingWorker) {
+              window.location.reload();
+              return;
+            }
+            this.userRequestedReload = true;
+            reloadBtn.disabled = true;
+            reloadBtn.textContent = 'Mise à jour…';
+            this.waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+          });
+        }
+
+        const dismissBtn = document.getElementById('btn-pwa-dismiss-update');
+        if (dismissBtn) {
+          dismissBtn.addEventListener('click', () => this.hideUpdateBanner());
+        }
+
+        try {
+          if (window.matchMedia) {
+            const mq = window.matchMedia('(display-mode: standalone)');
+            if (mq.addEventListener) {
+              mq.addEventListener('change', () => this.updateInstallUI());
+            }
+          }
+        } catch (_) {}
+
+        this.updateInstallUI();
+      },
+
+      async registerServiceWorker() {
+        if (!('serviceWorker' in navigator) || !isSwSupportedContext()) {
+          // No-op silencieux sous file:// ou contexte non sécurisé
+          return;
+        }
+        try {
+          navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (this.userRequestedReload) {
+              this.userRequestedReload = false;
+              window.location.reload();
+            }
+          });
+
+          const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+
+          if (reg.waiting && navigator.serviceWorker.controller) {
+            this.showUpdateBanner(reg.waiting);
+          }
+
+          reg.addEventListener('updatefound', () => {
+            const newWorker = reg.installing;
+            if (!newWorker) return;
+            newWorker.addEventListener('statechange', () => {
+              if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                this.showUpdateBanner(newWorker);
+              }
+            });
+          });
+        } catch (_) {
+          // Enregistrement silencieux en cas de restriction navigateur
+        }
+      },
+
+      init() {
+        this.bindUI();
+        this.registerServiceWorker();
+      }
+    };
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      PwaManager.deferredPrompt = e;
+      PwaManager.updateInstallUI();
+    });
+
+    window.addEventListener('appinstalled', () => {
+      PwaManager.deferredPrompt = null;
+      PwaManager.updateInstallUI();
+      showToast('📲 Qwixx 3D installé !', 2200);
+    });
+
+    /* ============================================================
        11. AUTO-TESTS INTÉGRÉS (?selftest=1)
        ============================================================ */
-    function runSelfTests() {
+    async function runSelfTests() {
       const results = [];
       const t0 = performance.now();
 
       function test(name, fn) {
         try {
           fn();
+          results.push({ name, ok: true, error: '' });
+        } catch (err) {
+          results.push({ name, ok: false, error: err && err.message ? err.message : String(err) });
+        }
+      }
+
+      async function asyncTest(name, fn) {
+        try {
+          await fn();
           results.push({ name, ok: true, error: '' });
         } catch (err) {
           results.push({ name, ok: false, error: err && err.message ? err.message : String(err) });
@@ -7719,6 +7981,59 @@
         GameState.manualRefusalMessage = savedManualRefusal;
       }
 
+      await asyncTest('PWA : manifest déclaré (chemins relatifs), métadonnées et icônes accessibles', async () => {
+        const manifestLink = document.querySelector('link[rel="manifest"]');
+        assert(manifestLink, 'balise <link rel="manifest"> manquante');
+        const rawManifestHref = manifestLink.getAttribute('href') || '';
+        assert(rawManifestHref.length > 0 && !rawManifestHref.startsWith('/'), `href du manifest doit être relatif (reçu: "${rawManifestHref}")`);
+
+        const icon32 = document.querySelector('link[rel="icon"][sizes="32x32"]');
+        const icon48 = document.querySelector('link[rel="icon"][sizes="48x48"]');
+        const appleIcon = document.querySelector('link[rel="apple-touch-icon"][sizes="180x180"]');
+        assert(icon32 && icon48 && appleIcon, 'balises <link> favicon 32/48 et apple-touch-icon 180 requises');
+        for (const el of [icon32, icon48, appleIcon]) {
+          const rawHref = el.getAttribute('href') || '';
+          assert(rawHref.length > 0 && !rawHref.startsWith('/'), `icône <head> doit avoir un chemin relatif (reçu: "${rawHref}")`);
+        }
+
+        const viewport = document.querySelector('meta[name="viewport"]')?.getAttribute('content') || '';
+        assert(viewport.includes('viewport-fit=cover'), 'meta viewport doit inclure viewport-fit=cover');
+        assert(document.querySelector('meta[name="theme-color"]'), 'meta theme-color manquante');
+        assert(document.querySelector('meta[name="apple-mobile-web-app-capable"][content="yes"]'), 'meta apple-mobile-web-app-capable manquante');
+
+        if (window.location.protocol !== 'file:') {
+          const res = await fetch(manifestLink.href, { cache: 'no-store' });
+          assert(res.ok, `échec fetch manifest (${res.status})`);
+          const manifest = await res.json();
+          assert(manifest.name && manifest.short_name, 'manifest.name et short_name requis');
+          assert(manifest.start_url && !manifest.start_url.startsWith('/'), `start_url doit être relatif (reçu: "${manifest.start_url}")`);
+          assert(manifest.scope && !manifest.scope.startsWith('/'), `scope doit être relatif (reçu: "${manifest.scope}")`);
+          assertEq(manifest.display, 'standalone', 'display doit être standalone');
+          assert(Array.isArray(manifest.icons) && manifest.icons.length >= 4, 'manifest.icons doit contenir au moins 4 icônes');
+
+          const purposes = new Set(manifest.icons.map(ic => ic.purpose));
+          assert(purposes.has('any') && purposes.has('maskable'), 'manifest.icons doit couvrir any et maskable');
+
+          for (const ic of manifest.icons) {
+            assert(ic.src && !ic.src.startsWith('/'), `icône manifest doit être relative (reçu: "${ic.src}")`);
+            const iconUrl = new URL(ic.src, manifestLink.href).href;
+            const iconRes = await fetch(iconUrl, { cache: 'no-store' });
+            assert(iconRes.ok, `icône introuvable ${ic.src} (${iconRes.status})`);
+            const ctype = iconRes.headers.get('content-type') || '';
+            assert(ctype.includes('image/png'), `type MIME attendu image/png pour ${ic.src} (reçu: "${ctype}")`);
+          }
+        }
+      });
+
+      test('PWA : contexte sécurisé SW (no-op file://) et non-interception Multi Wi-Fi', () => {
+        assert(!isSwSupportedContext({ protocol: 'file:', hostname: '' }), 'file:// ne doit pas enregistrer de SW');
+        assert(isSwSupportedContext({ protocol: 'https:', hostname: 'suissard.github.io' }), 'https:// doit autoriser le SW');
+        assert(isSwSupportedContext({ protocol: 'http:', hostname: 'localhost' }), 'http://localhost doit autoriser le SW');
+        assert(!isSwSupportedContext({ protocol: 'http:', hostname: 'example.com' }), 'http:// distant non sécurisé refusé');
+        assert(shouldSwBypassUrl('https://0.peerjs.com/peerjs/id?ts=123'), 'signaling PeerJS ne doit pas être intercepté');
+        assert(!shouldSwBypassUrl('https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'), 'bibliothèque CDN PeerJS doit être mise en cache');
+      });
+
       const elapsedMs = Math.round(performance.now() - t0);
       const passed = results.filter(r => r.ok).length;
       const failed = results.length - passed;
@@ -7776,6 +8091,7 @@
       initProfileFromStorage();
       renderSetupScreen();
       bindAllEvents();
+      PwaManager.init();
       checkAutoJoinUrlParam();
       requestAnimationFrame(animateLoop);
     }
