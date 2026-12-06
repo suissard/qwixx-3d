@@ -6110,6 +6110,8 @@
       }
 
       const savedLocks = { ...GameState.lockedRows };
+      const savedPlayers = GameState.players;
+      const savedJournal = GameState.journal;
       try {
         test('Règle : une ligne fermée n’accepte plus de croix', () => {
           GameState.lockedRows = { red: true, yellow: false, green: false, blue: false };
@@ -6334,8 +6336,152 @@
           const v23Payload = Array.from({ length: 1050 }, (_, i) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'[i % 36]).join('');
           decodeViaCanvas(v23Payload, false);
         });
+
+        test('Connexion : machine à états (transitions légales/illégales, timeout -> erreur, réessayer -> scan)', () => {
+          let scheduledCb = null;
+          let clearedCount = 0;
+          let cleanupCount = 0;
+          const snapshots = [];
+
+          const pm = createPairingMachine({
+            timeoutMs: 12000,
+            setTimer: (fn) => { scheduledCb = fn; return 42; },
+            clearTimer: () => { clearedCount += 1; scheduledCb = null; },
+            onCleanup: () => { cleanupCount += 1; },
+            onChange: (snap) => snapshots.push(snap)
+          });
+
+          assertEq(pm.state, PAIRING_STATES.IDLE, 'état initial idle');
+          assertEq(extractWifiRoomCode('https://suissard.github.io/qwixx-3d/?room=4829'), '4829', 'extraction URL ?room');
+          assertEq(extractWifiRoomCode('1234'), '1234', 'extraction code brut');
+          assertEq(extractWifiRoomCode('https://example.com'), null, 'URL sans code refusée');
+
+          let illegalThrew = false;
+          try { pm.transition(PAIRING_STATES.IN_GAME); } catch (_) { illegalThrew = true; }
+          assert(illegalThrew, 'transition illégale idle -> partie doit échouer');
+
+          pm.transition(PAIRING_STATES.SCAN, { source: 'qr' });
+          pm.transition(PAIRING_STATES.DECODING, { roomCode: '4829' });
+          assertEq(pm.stepLabel, 'QR lu', 'libellé décodage');
+          pm.transition(PAIRING_STATES.NEGOTIATING, { roomCode: '4829' });
+          assert(typeof scheduledCb === 'function', 'timer de négociation armé');
+          pm.transition(PAIRING_STATES.CONNECTED, { roomCode: '4829' });
+          assertEq(clearedCount, 1, 'timer annulé à la connexion');
+          pm.transition(PAIRING_STATES.IN_GAME, { roomCode: '4829' });
+          assertEq(pm.state, PAIRING_STATES.IN_GAME, 'état final partie');
+
+          // Scénario timeout -> erreur -> retry -> scan
+          pm.cancel();
+          assertEq(pm.state, PAIRING_STATES.IDLE, 'retour idle après cancel');
+          pm.transition(PAIRING_STATES.SCAN);
+          pm.transition(PAIRING_STATES.DECODING, { roomCode: '9999' });
+          pm.transition(PAIRING_STATES.NEGOTIATING, { roomCode: '9999' });
+          assert(typeof scheduledCb === 'function', 'timer armé pour timeout');
+          const beforeCleanups = cleanupCount;
+          scheduledCb();
+          assertEq(pm.state, PAIRING_STATES.ERROR, 'timeout doit déclencher erreur');
+          assert(cleanupCount > beforeCleanups, 'cleanup exécuté sur timeout');
+
+          pm.retry();
+          assertEq(pm.state, PAIRING_STATES.SCAN, 'réessayer doit repartir de scan');
+          assert(cleanupCount >= beforeCleanups + 2, 'cleanup exécuté sur retry');
+        });
+
+        test('Profil : persistance localStorage (écriture, relecture, clé absente, exception)', () => {
+          const storeMap = new Map();
+          const memStorage = {
+            getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
+            setItem: (k, v) => { storeMap.set(k, String(v)); }
+          };
+
+          const defLoaded = ProfileStore.load(memStorage);
+          assert(defLoaded.isDefault, 'clé absente -> valeur par défaut');
+          assertEq(defLoaded.name, DEFAULT_NAMES[0], 'nom par défaut');
+          assertEq(defLoaded.emoji, AVATAR_PRESETS[0].emoji, 'émoji par défaut');
+
+          const saved = ProfileStore.save({ name: 'Sophie', emoji: '🦉', avatarIdx: 4 }, memStorage);
+          assert(saved.saved, 'écriture dans localStorage simulé');
+          assert(storeMap.has(PROFILE_STORAGE_KEY), 'clé versionnée utilisée');
+
+          const reloaded = ProfileStore.load(memStorage);
+          assert(!reloaded.isDefault, 'profil restauré détecté');
+          assertEq(reloaded.name, 'Sophie', 'nom relu');
+          assertEq(reloaded.emoji, '🦉', 'émoji relu');
+
+          const throwingStorage = {
+            getItem: () => { throw new Error('SecurityError'); },
+            setItem: () => { throw new Error('QuotaExceededError'); }
+          };
+          const safeLoad = ProfileStore.load(throwingStorage);
+          assertEq(safeLoad.name, DEFAULT_NAMES[0], 'fallback sans erreur si getItem lève');
+          assert(!safeLoad.persisted, 'persisted false si stockage lève');
+          const safeSave = ProfileStore.save({ name: 'Test', emoji: '🚀' }, throwingStorage);
+          assert(!safeSave.saved, 'save retourne saved:false sans lever d’exception');
+        });
+
+        test('Profil : validation du nom (vide refusé, max 14) et de l’émoji (texte refusé, composé accepté)', () => {
+          const emptyName = validatePlayerName('   ', 'Maman');
+          assert(!emptyName.valid && emptyName.value === 'Maman', 'nom vide refusé avec repli sur nom actuel');
+
+          const longName = validatePlayerName('  Jean-Christophe  ', 'Maman');
+          assert(longName.valid && Array.from(longName.value).length === MAX_PLAYER_NAME_LENGTH, 'nom borné à 14 caractères');
+
+          assert(!validateEmojiInput('abc', '🦊').valid, 'texte brut refusé comme émoji');
+          assert(!validateEmojiInput('123', '🦊').valid, 'chiffres refusés comme émoji');
+          assert(!validateEmojiInput('a😀', '🦊').valid, 'mélange texte+émoji refusé');
+          assert(!validateEmojiInput('   ', '🦊').valid, 'émoji vide refusé');
+
+          const zwjFamily = validateEmojiInput('👨‍👩‍👧‍👦', '🦊');
+          assert(zwjFamily.valid && zwjFamily.value === '👨‍👩‍👧‍👦', 'émoji composé famille accepté');
+          const zwjMage = validateEmojiInput('🧙‍♀️', '🦊');
+          assert(zwjMage.valid && zwjMage.value === '🧙‍♀️', 'émoji composé genre accepté');
+          const flag = validateEmojiInput('🏳️‍🌈', '🦊');
+          assert(flag.valid && flag.value === '🏳️‍🌈', 'émoji drapeau composé accepté');
+          const tone = validateEmojiInput('👍🏽', '🦊');
+          assert(tone.valid && tone.value === '👍🏽', 'émoji avec teint de peau accepté');
+        });
+
+        test('Profil : propagation multi sérialisable, id stable, feuille/score préservés et noms dupliqués lisibles', () => {
+          const p0 = createPlayerData(0, 'Alex', 0, 'tok0');
+          const p1 = createPlayerData(1, 'Ancien', 2, 'tok1', { emoji: '🦁' });
+          p1.rows.red = [0, 1, 2, 3, 4]; // 15 pts
+          p1.rows.blue = [0, 2];         // 3 pts
+          p1.penalties = 1;              // -5 pts => total 13 pts
+          const scoreBefore = getTotalScore(p1);
+          assertEq(scoreBefore, 13, 'score initial joueur 1');
+
+          GameState.players = [p0, p1];
+          GameState.journal = [];
+
+          const msg = buildProfileUpdateMessage({
+            playerId: p1.id,
+            token: p1.token,
+            name: 'Alex',
+            emoji: '🦉',
+            avatarIdx: 4
+          });
+          const roundTrip = JSON.parse(JSON.stringify(msg));
+          assertEq(roundTrip.type, 'PROFILE_UPDATE', 'type message réseau');
+          assertEq(roundTrip.playerId, 1, 'id stable conservé dans le message');
+          assertEq(roundTrip.emoji, '🦉', 'émoji sérialisé');
+
+          applyProfileUpdateToGame(roundTrip, { showToastOnChange: false });
+
+          assertEq(p1.id, 1, 'id technique inchangé');
+          assertEq(p1.name, 'Alex', 'nom mis à jour');
+          assertEq(p1.emoji, '🦉', 'émoji mis à jour');
+          assertEq(p1.rows.red, [0, 1, 2, 3, 4], 'cases cochées conservées');
+          assertEq(p1.penalties, 1, 'pénalités conservées');
+          assertEq(getTotalScore(p1), scoreBefore, 'score préservé après changement de profil');
+          assert(GameState.journal.some(e => e.kind === 'PROFILE' && e.playerId === 1), 'entrée journal enregistrée');
+
+          assertEq(formatPlayerDisplayName(p0, GameState.players), 'Alex #1', 'homonyme 1 lisible');
+          assertEq(formatPlayerDisplayName(p1, GameState.players), 'Alex #2', 'homonyme 2 lisible');
+        });
       } finally {
         GameState.lockedRows = savedLocks;
+        GameState.players = savedPlayers;
+        GameState.journal = savedJournal;
       }
 
       const elapsedMs = Math.round(performance.now() - t0);
