@@ -22,13 +22,18 @@ Un bouton de vitesse (`🤖 1x` / `⚡ 2.5x`) permet d'accélérer le rythme des
 
 **En ligne** : https://suissard.github.io/qwixx-3d/
 
-**En local** : ouvrir `index.html` dans un navigateur. Aucun serveur, aucune compilation.
+**Installer comme application (PWA)** :
+- **Android / ordinateur (Chrome, Edge)** : ouvrez l'URL en HTTPS puis touchez **« 📲 Installer »** sur l'écran d'accueil (ou l'icône d'installation dans la barre d'adresse).
+- **iPhone / iPad (Safari)** : ouvrez l'URL en HTTPS puis touchez **Partager → Sur l'écran d'accueil** (un rappel discret s'affiche sur l'écran d'accueil).
+- **Hors ligne** : après un **premier chargement avec réseau**, le shell, les icônes et les bibliothèques 3D/QR sont mis en cache par le service worker (`sw.js`) : les modes *1 Téléphone*, *Hors-Ligne (Double QR)* et *Saisie* restent entièrement jouables sans connexion internet (le mode *Multi Wi-Fi* requiert un accès réseau).
+
+**En local** : ouvrir `index.html` dans un navigateur (`file://`). Aucun serveur, aucune compilation (le service worker reste automatiquement inactif en `file://` sans erreur console).
 
 ## Auto-test intégré (`?selftest=1`)
 
-Ouvrir `index.html?selftest=1` dans un navigateur exécute la suite d'auto-tests inline (règles officielles, bornes de score, déterminisme et légalité de `chooseMove` sur les 3 niveaux, compactage SDP et décodage QR par `jsQR`, machine à états de connexion Wi-Fi, persistance/validation du profil et propagation, ainsi que le mode Saisie : validation des dés, ordre des tours, priorité de verrouillage, refus sans blocage et mise en avant du bouton Passer) et affiche le rapport à l'écran. En usage normal (sans `?selftest=1`), aucun test n'est exécuté.
+Ouvrir `index.html?selftest=1` dans un navigateur exécute la suite d'auto-tests inline (règles officielles, bornes de score, déterminisme et légalité de `chooseMove` sur les 3 niveaux, compactage SDP et décodage QR par `jsQR`, machine à états de connexion Wi-Fi, persistance/validation du profil et propagation, mode Saisie, ainsi que la déclaration du manifest PWA, l'accessibilité des icônes et les gardes de sécurité du service worker) et affiche le rapport à l'écran. En usage normal (sans `?selftest=1`), aucun test n'est exécuté.
 
-Voir [docs/IA-et-QR.md](docs/IA-et-QR.md) pour le diagnostic détaillé du QR hors-ligne et l'architecture de l'IA, [docs/connexion-et-profil.md](docs/connexion-et-profil.md) pour la machine à états d'appairage QR Wi-Fi et le profil joueur, et [docs/mode-saisie-scores.md](docs/mode-saisie-scores.md) pour le mode Saisie avec de vrais dés.
+Voir [docs/IA-et-QR.md](docs/IA-et-QR.md) pour le diagnostic détaillé du QR hors-ligne et l'architecture de l'IA, [docs/connexion-et-profil.md](docs/connexion-et-profil.md) pour la machine à états d'appairage QR Wi-Fi et le profil joueur, [docs/mode-saisie-scores.md](docs/mode-saisie-scores.md) pour le mode Saisie avec de vrais dés, et [docs/pwa.md](docs/pwa.md) pour l'architecture PWA, les stratégies de cache et la procédure de vérification.
 
 ## Profil joueur & Stockage local
 
@@ -51,6 +56,6 @@ Le jeu tient dans un seul fichier (`index.html`, sans build) mais charge quelque
 | lz-string | compression de secours des états partagés |
 | qrcode-generator / jsQR | appairage par QR code |
 
-**Conséquence** : le mode « Hors-Ligne » exige un premier chargement avec réseau pour que les CDN soient mis en cache par le navigateur. Pour un vrai fonctionnement hors-ligne dès le premier lancement, il faudrait vendoriser ces bibliothèques dans le dépôt.
+**Fonctionnement hors ligne** : en contexte sécurisé (`https:` ou `localhost`), le service worker (`sw.js`) pré-cache le shell, `manifest.webmanifest`, `icons/` et les bibliothèques CDN dès le premier chargement avec réseau (navigation réseau d'abord, assets/CDN cache d'abord, appels PeerJS non interceptés). Les chargements suivants fonctionnent hors ligne sans dépendance locale.
 
 Aucune dépendance n'est installée localement, il n'y a pas de `package.json` : c'est volontaire, le fichier doit rester ouvrable par double-clic.
