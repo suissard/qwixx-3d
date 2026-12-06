@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Qwixx 3D — Jeu de Société en Famille (3 Modes)</title>
+  <title>Qwixx 3D — Jeu de Société en Famille (4 Modes)</title>
 
   <!-- Polices Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -271,6 +271,16 @@
       );
     }
 
+    /* Animation d'attention discrète pour le bouton Passer sans coup légal */
+    @keyframes passAttention {
+      0% { transform: scale(1); box-shadow: 0 4px 0 #b45309, 0 0 0 0 rgba(251, 191, 36, 0.55); }
+      45% { transform: scale(1.02); box-shadow: 0 4px 0 #b45309, 0 0 0 8px rgba(251, 191, 36, 0); }
+      100% { transform: scale(1); box-shadow: 0 4px 0 #b45309, 0 0 0 0 rgba(251, 191, 36, 0); }
+    }
+    .btn-pass-featured {
+      animation: passAttention 2.2s ease-out 2;
+    }
+
     /* QR Code SVG responsive */
     .qr-svg-container svg {
       width: 100%;
@@ -308,8 +318,8 @@
         </p>
       </div>
 
-      <!-- Sélecteur des 3 Modes de Jeu -->
-      <div class="grid grid-cols-3 gap-1.5 p-1.5 rounded-2xl bg-slate-950/75 border border-white/10 mb-4">
+      <!-- Sélecteur des 4 Modes de Jeu -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-slate-950/75 border border-white/10 mb-4">
         <button id="tab-mode-local" type="button" class="btn-3d py-2 px-1.5 rounded-xl font-display font-bold text-xs sm:text-sm flex flex-col items-center justify-center gap-0.5 leading-tight">
           <span class="text-base">📱</span>
           <span>1 Téléphone</span>
@@ -321,6 +331,10 @@
         <button id="tab-mode-offline" type="button" class="btn-3d py-2 px-1.5 rounded-xl font-display font-bold text-xs sm:text-sm flex flex-col items-center justify-center gap-0.5 leading-tight">
           <span class="text-base">✈️</span>
           <span>Hors-Ligne</span>
+        </button>
+        <button id="tab-mode-manual" type="button" class="btn-3d py-2 px-1.5 rounded-xl font-display font-bold text-xs sm:text-sm flex flex-col items-center justify-center gap-0.5 leading-tight">
+          <span class="text-base">📝</span>
+          <span>Saisie</span>
         </button>
       </div>
 
@@ -649,6 +663,40 @@
         <div class="h-3"></div>
       </div>
 
+      <!-- ============================================================
+           MODE 4 : SAISIE DE SCORES (VRAIS DÉS SUR LA TABLE)
+           ============================================================ -->
+      <div id="setup-manual-panel" class="hidden">
+        <div class="mb-3 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-400/25 text-[11px] sm:text-xs text-emerald-200 leading-snug">
+          🎲 Jouez avec de <strong>vrais dés autour de la table</strong> : saisissez les valeurs, l'application gère les feuilles, les scores, l'ordre des tours et les clôtures.
+        </div>
+
+        <div class="mb-4">
+          <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2 text-center">
+            Nombre de joueurs humains (2 à 5)
+          </label>
+          <div class="grid grid-cols-4 gap-2">
+            <button type="button" data-count="2" class="count-btn btn-3d py-2 rounded-xl font-display font-bold text-lg bg-slate-800 border border-white/10 text-slate-300">2</button>
+            <button type="button" data-count="3" class="count-btn btn-3d py-2 rounded-xl font-display font-bold text-lg bg-slate-800 border border-white/10 text-slate-300">3</button>
+            <button type="button" data-count="4" class="count-btn btn-3d py-2 rounded-xl font-display font-bold text-lg bg-slate-800 border border-white/10 text-slate-300">4</button>
+            <button type="button" data-count="5" class="count-btn btn-3d py-2 rounded-xl font-display font-bold text-lg bg-slate-800 border border-white/10 text-slate-300">5</button>
+          </div>
+        </div>
+
+        <div class="mb-4">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Joueurs autour de la table (touchez l'avatar)
+            </span>
+          </div>
+          <div id="manual-player-inputs-list" class="space-y-2"></div>
+        </div>
+
+        <button id="btn-start-manual" type="button" class="btn-3d btn-emerald w-full py-3.5 rounded-2xl font-display font-bold text-lg sm:text-xl tracking-wide flex items-center justify-center gap-2 mb-3">
+          <span>📝</span> DÉMARRER LA SAISIE !
+        </button>
+      </div>
+
       <!-- Boutons Profil & Règles communs -->
       <div class="grid grid-cols-2 gap-2">
         <button id="btn-open-profile-setup" type="button" class="btn-3d btn-slate py-2.5 px-3 rounded-2xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 truncate">
@@ -738,7 +786,7 @@
     <div id="players-strip" class="flex items-center gap-1.5 px-3 py-1.5 overflow-x-auto no-scrollbar"></div>
 
     <!-- Arène des dés 3D -->
-    <section class="px-3 mt-1">
+    <section id="dice-3d-section" class="px-3 mt-1">
       <div class="relative rounded-2xl p-1 bg-gradient-to-b from-amber-700/50 via-amber-900/40 to-slate-900 border border-amber-500/25 shadow-2xl">
         <div id="dice-canvas-wrapper" class="h-44 sm:h-56 md:h-64 rounded-xl overflow-hidden bg-slate-950">
           <canvas id="dice-canvas"></canvas>
@@ -771,6 +819,29 @@
       </div>
     </section>
 
+    <!-- Panneau Saisie Manuelle des Dés (Mode Saisie uniquement) -->
+    <section id="manual-dice-section" class="hidden px-3 mt-1">
+      <div class="rounded-2xl p-3 bg-slate-900/90 backdrop-blur-md border border-emerald-400/30 shadow-2xl space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div id="manual-phase-pill" class="px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-bold bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+            <span id="manual-phase-pill-text">Saisie des dés</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-950/70 border border-white/10 text-slate-300">
+              🎲 Vrais dés sur la table
+            </span>
+            <button id="btn-manual-correct-top" type="button" class="hidden btn-3d btn-slate px-2.5 py-1 rounded-xl text-[11px] font-bold">
+              ✏️ Corriger les dés
+            </button>
+          </div>
+        </div>
+
+        <div id="manual-dice-input-card" class="space-y-2"></div>
+        <div id="manual-dice-summary-card" class="hidden flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-slate-950/75 border border-white/10"></div>
+      </div>
+    </section>
+
     <!-- Fiche de score Qwixx -->
     <section id="scorecard-wrapper" class="px-3 mt-2.5 flex-1">
       <div id="scorecard-card" class="bg-slate-900/85 backdrop-blur-md border border-white/15 rounded-2xl p-2.5 sm:p-3.5 shadow-2xl">
@@ -780,6 +851,12 @@
           <button id="btn-back-my-sheet" type="button" class="btn-3d px-2.5 py-1 rounded-lg bg-sky-500 text-white font-bold text-[11px] shrink-0">
             Ma fiche
           </button>
+        </div>
+
+        <!-- Bannière refus explicite verrouillage (Mode Saisie) -->
+        <div id="manual-refusal-banner" class="hidden mb-2 px-3 py-2 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-xs font-bold flex items-center justify-between gap-2">
+          <span id="manual-refusal-text"></span>
+          <button id="btn-dismiss-manual-refusal" type="button" class="px-2 py-0.5 rounded-lg bg-rose-950/60 text-rose-200 text-[11px] font-bold shrink-0">✕</button>
         </div>
 
         <!-- En-tête fiche -->
@@ -834,6 +911,9 @@
         </div>
       </div>
     </section>
+
+    <!-- Feuilles persistantes de tous les joueurs (Mode Saisie) -->
+    <section id="manual-all-sheets" class="hidden px-3 mt-2.5"></section>
 
     <!-- Journal de la partie -->
     <section id="game-journal-section" class="px-3 mt-2.5">
@@ -3482,7 +3562,7 @@
        7. ÉTAT DU JEU & RÈGLES OFFICIELLES DE QWIXX
        ============================================================ */
     const SetupState = {
-      tab: 'LOCAL', // 'LOCAL' | 'WIFI' | 'OFFLINE'
+      tab: 'LOCAL', // 'LOCAL' | 'WIFI' | 'OFFLINE' | 'MANUAL'
       count: 2,
       aiSpeed: 'normal', // 'normal' | 'fast'
       players: [
@@ -3497,13 +3577,14 @@
     };
 
     const GameState = {
-      mode: 'LOCAL',           // 'LOCAL' | 'MULTI_HOST' | 'MULTI_GUEST'
+      mode: 'LOCAL',           // 'LOCAL' | 'MULTI_HOST' | 'MULTI_GUEST' | 'MANUAL'
       players: [],             // { id, name, emoji, avatarIdx, isBot, botLevel, rows, locks, penalties, token?, connected? }
       activePlayerIdx: 0,
       viewingPlayerIdx: 0,
-      phase: 'ROLL',           // 'ROLL' | 'ROLLING' | 'PHASE_1' | 'PHASE_2' | 'GAME_OVER'
+      phase: 'ROLL',           // 'ROLL' | 'ROLLING' | 'MANUAL_INPUT' | 'PHASE_1' | 'PHASE_2' | 'GAME_OVER'
       dice: { white1: 1, white2: 1, red: 1, yellow: 1, green: 1, blue: 1 },
       lockedRows: { red: false, yellow: false, green: false, blue: false },
+      lockedBy: { red: null, yellow: null, green: null, blue: null },
 
       phase1Order: [],
       phase1Done: {},
@@ -3513,6 +3594,11 @@
       phase2Pick: null,
       localTempPick: null,
       selectedWhiteDieForP2: null, // 'white1' | 'white2' | null (aide tactile optionnelle Action 2)
+      manualDiceDraft: { white1: null, white2: null, red: null, yellow: null, green: null, blue: null },
+      manualDiceError: '',
+      manualEditHistory: [],
+      manualTurnSnapshot: null,
+      manualRefusalMessage: '',
       victoryReason: '',
       lastAnimatedKey: null,
       aiRng: null,
@@ -3805,8 +3891,8 @@
 
       schedule() {
         this.clear();
-        if (GameState.mode === 'MULTI_GUEST') return;
-        if (GameState.phase === 'GAME_OVER' || GameState.phase === 'ROLLING') return;
+        if (GameState.mode === 'MULTI_GUEST' || GameState.mode === 'MANUAL') return;
+        if (GameState.phase === 'GAME_OVER' || GameState.phase === 'ROLLING' || GameState.phase === 'MANUAL_INPUT') return;
 
         const activeP = GameState.players[GameState.activePlayerIdx];
         if (!activeP) return;
@@ -4005,6 +4091,379 @@
     }
 
     /* ============================================================
+       7C. MODE SAISIE MANUELLE (VRAIS DÉS, VERROUILLAGE & PASSER)
+       ============================================================ */
+    const MANUAL_DIE_DEFS = [
+      { key: 'white1', label: 'Blanc 1', isWhite: true,  badgeClass: 'bg-white text-slate-900',        activeClass: 'bg-white text-slate-900 border-amber-400 ring-2 ring-amber-400 shadow' },
+      { key: 'white2', label: 'Blanc 2', isWhite: true,  badgeClass: 'bg-white text-slate-900',        activeClass: 'bg-white text-slate-900 border-amber-400 ring-2 ring-amber-400 shadow' },
+      { key: 'red',    label: 'Rouge',   isWhite: false, badgeClass: 'bg-red-500 text-white',          activeClass: 'bg-red-500 text-white border-white ring-2 ring-white shadow' },
+      { key: 'yellow', label: 'Jaune',   isWhite: false, badgeClass: 'bg-yellow-400 text-slate-900',   activeClass: 'bg-yellow-400 text-slate-900 border-white ring-2 ring-white shadow' },
+      { key: 'green',  label: 'Vert',    isWhite: false, badgeClass: 'bg-green-500 text-white',        activeClass: 'bg-green-500 text-white border-white ring-2 ring-white shadow' },
+      { key: 'blue',   label: 'Bleu',    isWhite: false, badgeClass: 'bg-blue-500 text-white',         activeClass: 'bg-blue-500 text-white border-white ring-2 ring-white shadow' }
+    ];
+
+    function createEmptyManualDiceDraft() {
+      return { white1: null, white2: null, red: null, yellow: null, green: null, blue: null };
+    }
+
+    function parseStrictDieInt(val) {
+      if (typeof val === 'number') return Number.isInteger(val) ? val : NaN;
+      if (typeof val === 'string') {
+        const trimmed = val.trim();
+        if (!/^[+-]?\d+$/.test(trimmed)) return NaN;
+        return Number(trimmed);
+      }
+      return NaN;
+    }
+
+    function validateManualDiceInput(rawDice, lockedRows = {}) {
+      const errors = {};
+      const missing = [];
+      const parsed = {};
+
+      if (!rawDice || typeof rawDice !== 'object') {
+        return {
+          valid: false,
+          errors: { form: 'Saisie incomplète' },
+          missing: MANUAL_DIE_DEFS.map(d => d.key),
+          dice: null,
+          whiteSum: null,
+          message: 'Saisie incomplète : renseignez les valeurs des dés (1 à 6).'
+        };
+      }
+
+      for (const def of MANUAL_DIE_DEFS) {
+        if (!def.isWhite && lockedRows && lockedRows[def.key]) {
+          parsed[def.key] = 1;
+          continue;
+        }
+        const raw = rawDice[def.key];
+        if (raw === null || raw === undefined || raw === '') {
+          missing.push(def.key);
+          errors[def.key] = 'Valeur manquante';
+          continue;
+        }
+        const num = typeof raw === 'number' ? raw : parseStrictDieInt(raw);
+        if (!Number.isInteger(num) || num < 1 || num > 6) {
+          errors[def.key] = 'Entier de 1 à 6 requis';
+          continue;
+        }
+        parsed[def.key] = num;
+      }
+
+      if (missing.length > 0 || Object.keys(errors).length > 0) {
+        const hasInvalidFormat = Object.values(errors).some(msg => msg !== 'Valeur manquante');
+        const message = hasInvalidFormat
+          ? 'Valeur invalide : chaque dé actif doit être un entier compris entre 1 et 6.'
+          : `Saisie incomplète : il manque ${missing.length} dé${missing.length > 1 ? 's' : ''} actif${missing.length > 1 ? 's' : ''}.`;
+        return { valid: false, errors, missing, dice: null, whiteSum: null, message };
+      }
+
+      return {
+        valid: true,
+        errors: {},
+        missing: [],
+        dice: parsed,
+        whiteSum: parsed.white1 + parsed.white2,
+        message: ''
+      };
+    }
+
+    function getManualPhase1Order(players, activePlayerIdx) {
+      const total = Array.isArray(players) ? players.length : 0;
+      const order = [];
+      if (total <= 0) return order;
+      const safeStart = ((Number(activePlayerIdx) || 0) % total + total) % total;
+      for (let offset = 0; offset < total; offset++) {
+        order.push((safeStart + offset) % total);
+      }
+      return order;
+    }
+
+    function getManualLockPriorityList(players, activePlayerIdx, rowKey, whiteSum, lockedRows = {}) {
+      if (lockedRows && lockedRows[rowKey]) return [];
+      const rowDef = ROW_DEFS.find(r => r.key === rowKey);
+      if (!rowDef || rowDef.numbers[10] !== whiteSum) return [];
+
+      const order = getManualPhase1Order(players, activePlayerIdx);
+      const contenders = [];
+      for (const pIdx of order) {
+        const p = players[pIdx];
+        if (!p || !p.rows) continue;
+        const arr = p.rows[rowKey] || [];
+        if (arr.length >= 5 && !arr.includes(10)) {
+          contenders.push({
+            playerIdx: pIdx,
+            playerId: p.id,
+            name: formatPlayerDisplayName(p, players)
+          });
+        }
+      }
+      return contenders;
+    }
+
+    function canManualCrossCell(state, player, rowKey, idx) {
+      if (!state || !player || !player.rows) return false;
+      const arr = player.rows[rowKey] || [];
+      const rightmost = arr.length === 0 ? -1 : arr[arr.length - 1];
+      if (idx <= rightmost) return false;
+      if (idx === 10 && arr.length < 5) return false;
+
+      if (state.lockedRows && state.lockedRows[rowKey]) {
+        const ownerId = state.lockedBy ? state.lockedBy[rowKey] : null;
+        return idx === 10 && ownerId === player.id && !arr.includes(10);
+      }
+      return true;
+    }
+
+    function getManualLegalMoves(state, player, phaseOverride = null) {
+      const moves = [];
+      if (!state || !player || !state.dice) return moves;
+      const phase = phaseOverride || state.phase;
+      if (phase !== 'PHASE_1' && phase !== 'PHASE_2') return moves;
+      const activeP = (state.players || [])[state.activePlayerIdx];
+      const isActive = Boolean(activeP && activeP.id === player.id);
+      if (phase === 'PHASE_2' && !isActive) return moves;
+
+      for (const rowDef of ROW_DEFS) {
+        const sums = phase === 'PHASE_1'
+          ? [state.dice.white1 + state.dice.white2]
+          : (state.dice.white1 === state.dice.white2
+              ? [state.dice.white1 + state.dice[rowDef.key]]
+              : [state.dice.white1 + state.dice[rowDef.key], state.dice.white2 + state.dice[rowDef.key]]);
+
+        for (const sum of sums) {
+          const idx = rowDef.numbers.indexOf(sum);
+          if (idx !== -1 && canManualCrossCell(state, player, rowDef.key, idx)) {
+            moves.push({ row: rowDef.key, idx });
+          }
+        }
+      }
+      return moves;
+    }
+
+    function getRowLockerName(state, rowKey) {
+      const ownerId = state && state.lockedBy ? state.lockedBy[rowKey] : null;
+      if (ownerId === null || ownerId === undefined) return 'un autre joueur';
+      const owner = (state.players || []).find(p => p.id === ownerId);
+      return owner ? formatPlayerDisplayName(owner, state.players) : 'un autre joueur';
+    }
+
+    function attemptManualCross(state, playerId, rowKey, idx) {
+      if (!state || !Array.isArray(state.players)) {
+        return { ok: false, reason: 'INVALID_STATE', message: 'État invalide.', remainingMoves: [] };
+      }
+      const player = state.players.find(p => p.id === playerId);
+      const rowDef = ROW_DEFS.find(r => r.key === rowKey);
+      if (!player || !rowDef) {
+        return { ok: false, reason: 'INVALID_TARGET', message: 'Joueur ou rangée introuvable.', remainingMoves: [] };
+      }
+
+      if (state.lockedRows && state.lockedRows[rowKey] && (!state.lockedBy || state.lockedBy[rowKey] !== playerId)) {
+        const lockerName = getRowLockerName(state, rowKey);
+        return {
+          ok: false,
+          reason: 'ROW_ALREADY_LOCKED',
+          lockedById: state.lockedBy ? state.lockedBy[rowKey] : null,
+          lockedByName: lockerName,
+          message: `Ligne ${rowDef.label} déjà verrouillée par ${lockerName} — choisis une autre case`,
+          remainingMoves: getManualLegalMoves(state, player, state.phase)
+        };
+      }
+
+      const legalMoves = getManualLegalMoves(state, player, state.phase);
+      const isLegal = legalMoves.some(m => m.row === rowKey && m.idx === idx);
+      if (!isLegal) {
+        return {
+          ok: false,
+          reason: 'ILLEGAL_MOVE',
+          message: 'Case non jouable pour ce tirage.',
+          remainingMoves: legalMoves
+        };
+      }
+
+      player.rows[rowKey].push(idx);
+      player.rows[rowKey].sort((a, b) => a - b);
+      let lockedRow = null;
+      if (idx === 10) {
+        player.locks[rowKey] = true;
+        state.lockedRows[rowKey] = true;
+        if (!state.lockedBy) state.lockedBy = { red: null, yellow: null, green: null, blue: null };
+        state.lockedBy[rowKey] = playerId;
+        lockedRow = rowKey;
+      }
+
+      return { ok: true, lockedRow, remainingMoves: [] };
+    }
+
+    function resolveManualSimultaneousLockClaims(state, claims) {
+      const order = getManualPhase1Order(state.players, state.activePlayerIdx);
+      const rankById = new Map();
+      order.forEach((pIdx, rank) => {
+        const p = state.players[pIdx];
+        if (p) rankById.set(p.id, rank);
+      });
+
+      const sortedClaims = [...(claims || [])].sort((a, b) => {
+        const ra = rankById.has(a.playerId) ? rankById.get(a.playerId) : 999;
+        const rb = rankById.has(b.playerId) ? rankById.get(b.playerId) : 999;
+        return ra - rb;
+      });
+
+      return sortedClaims.map(c => ({
+        claim: c,
+        result: attemptManualCross(state, c.playerId, c.row, c.idx)
+      }));
+    }
+
+    function evaluateManualPassState(state, player) {
+      const legalMoves = getManualLegalMoves(state, player, state && state.phase);
+      const hasLegalMoves = legalMoves.length > 0;
+      const willTakePenalty = Boolean(state && state.phase === 'PHASE_2' && !state.activeCrossedInPhase1);
+      if (!hasLegalMoves) {
+        return {
+          hasLegalMoves: false,
+          legalMoves,
+          highlightPass: true,
+          willTakePenalty,
+          label: '⏭️ Passer mon tour',
+          explanation: willTakePenalty
+            ? 'Aucun coup possible — tu passes (coup manqué -5 pts)'
+            : 'Aucun coup possible — tu passes'
+        };
+      }
+      return {
+        hasLegalMoves: true,
+        legalMoves,
+        highlightPass: false,
+        willTakePenalty,
+        label: willTakePenalty ? '⏭️ Passer (-5 pts)' : '⏭️ Passer',
+        explanation: ''
+      };
+    }
+
+    function cloneManualTurnSnapshot() {
+      return {
+        players: GameState.players.map(p => ({
+          ...p,
+          rows: {
+            red: [...p.rows.red],
+            yellow: [...p.rows.yellow],
+            green: [...p.rows.green],
+            blue: [...p.rows.blue]
+          },
+          locks: { ...p.locks }
+        })),
+        activePlayerIdx: GameState.activePlayerIdx,
+        lockedRows: { ...GameState.lockedRows },
+        lockedBy: { ...GameState.lockedBy },
+        activeCrossedInPhase1: GameState.activeCrossedInPhase1,
+        journalLength: Array.isArray(GameState.journal) ? GameState.journal.length : 0,
+        dice: { ...GameState.dice }
+      };
+    }
+
+    function setManualDieValue(dieKey, val) {
+      if (GameState.mode !== 'MANUAL' || GameState.phase !== 'MANUAL_INPUT') return;
+      if (GameState.lockedRows[dieKey]) return;
+      SoundEngine.init();
+      SoundEngine.playNext();
+      GameState.manualDiceDraft[dieKey] = val;
+      GameState.manualEditHistory = GameState.manualEditHistory.filter(k => k !== dieKey);
+      GameState.manualEditHistory.push(dieKey);
+      GameState.manualDiceError = '';
+      renderManualDiceSection();
+      renderActionDock();
+    }
+
+    function undoLastManualDie() {
+      if (GameState.mode !== 'MANUAL' || GameState.phase !== 'MANUAL_INPUT') return;
+      SoundEngine.init();
+      const lastKey = GameState.manualEditHistory.pop();
+      if (lastKey) {
+        GameState.manualDiceDraft[lastKey] = null;
+        SoundEngine.playUndo();
+      } else {
+        GameState.manualDiceDraft = createEmptyManualDiceDraft();
+      }
+      GameState.manualDiceError = '';
+      renderManualDiceSection();
+      renderActionDock();
+    }
+
+    function clearManualDiceDraft() {
+      if (GameState.mode !== 'MANUAL' || GameState.phase !== 'MANUAL_INPUT') return;
+      SoundEngine.init();
+      SoundEngine.playUndo();
+      GameState.manualDiceDraft = createEmptyManualDiceDraft();
+      GameState.manualEditHistory = [];
+      GameState.manualDiceError = '';
+      renderManualDiceSection();
+      renderActionDock();
+    }
+
+    function submitManualDiceInput() {
+      if (GameState.mode !== 'MANUAL' || GameState.phase !== 'MANUAL_INPUT') return;
+      SoundEngine.init();
+      const check = validateManualDiceInput(GameState.manualDiceDraft, GameState.lockedRows);
+      if (!check.valid) {
+        GameState.manualDiceError = check.message;
+        SoundEngine.playPenalty();
+        renderManualDiceSection();
+        return;
+      }
+      GameState.manualDiceError = '';
+      GameState.manualRefusalMessage = '';
+      GameState.dice = { ...check.dice };
+      GameState.manualTurnSnapshot = cloneManualTurnSnapshot();
+      beginPhase1();
+    }
+
+    function correctManualDiceInput() {
+      if (GameState.mode !== 'MANUAL') return;
+      if (GameState.phase !== 'PHASE_1' && GameState.phase !== 'PHASE_2') return;
+      SoundEngine.init();
+      SoundEngine.playUndo();
+      const snap = GameState.manualTurnSnapshot;
+      if (snap) {
+        GameState.players = snap.players.map(p => ({
+          ...p,
+          rows: {
+            red: [...p.rows.red],
+            yellow: [...p.rows.yellow],
+            green: [...p.rows.green],
+            blue: [...p.rows.blue]
+          },
+          locks: { ...p.locks }
+        }));
+        GameState.activePlayerIdx = snap.activePlayerIdx;
+        GameState.lockedRows = { ...snap.lockedRows };
+        GameState.lockedBy = { ...snap.lockedBy };
+        GameState.activeCrossedInPhase1 = snap.activeCrossedInPhase1;
+        GameState.journal = (GameState.journal || []).slice(0, snap.journalLength);
+        GameState.manualDiceDraft = { ...snap.dice };
+      } else {
+        GameState.manualDiceDraft = { ...GameState.dice };
+      }
+      Object.keys(GameState.lockedRows).forEach(k => {
+        if (GameState.lockedRows[k]) GameState.manualDiceDraft[k] = null;
+      });
+      GameState.phase = 'MANUAL_INPUT';
+      GameState.viewingPlayerIdx = GameState.activePlayerIdx;
+      GameState.phase1Order = [];
+      GameState.phase1Done = {};
+      GameState.phase1PendingLocks = new Set();
+      GameState.phase2Pick = null;
+      GameState.localTempPick = null;
+      GameState.selectedWhiteDieForP2 = null;
+      GameState.manualDiceError = '';
+      GameState.manualRefusalMessage = '';
+      GameState.lastAnimatedKey = null;
+      showToast('✏️ Corrigez les valeurs des dés puis validez.', 2000);
+      renderAll(true);
+    }
+
+    /* ============================================================
        8. DÉROULEMENT DES TOURS (LOCAL + MULTI WI-FI & HORS-LIGNE)
        ============================================================ */
     function startNewGame(mode = 'LOCAL') {
@@ -4026,11 +4485,15 @@
         NetManager.myPlayerId = 0;
       } else {
         NetManager.disconnect();
+        const isManual = mode === 'MANUAL';
         for (let i = 0; i < SetupState.count; i++) {
           const sp = SetupState.players[i];
-          GameState.players.push(createPlayerData(i, sp.name, sp.avatarIdx, null, {
+          const safeName = isManual && sp.isBot && AI_BOT_NAMES.includes(String(sp.name || '').trim())
+            ? (DEFAULT_NAMES[i] || `Joueur ${i + 1}`)
+            : sp.name;
+          GameState.players.push(createPlayerData(i, safeName, sp.avatarIdx, null, {
             emoji: sp.emoji,
-            isBot: i > 0 && Boolean(sp.isBot),
+            isBot: isManual ? false : (i > 0 && Boolean(sp.isBot)),
             botLevel: sp.botLevel
           }));
         }
@@ -4040,13 +4503,19 @@
       GameState.activePlayerIdx = Math.floor(Math.random() * GameState.players.length);
       GameState.viewingPlayerIdx = mode === 'MULTI_HOST' ? NetManager.myPlayerId : GameState.activePlayerIdx;
       GameState.lockedRows = { red: false, yellow: false, green: false, blue: false };
-      GameState.phase = 'ROLL';
+      GameState.lockedBy = { red: null, yellow: null, green: null, blue: null };
+      GameState.phase = mode === 'MANUAL' ? 'MANUAL_INPUT' : 'ROLL';
       GameState.phase1Done = {};
       GameState.phase1PendingLocks = new Set();
       GameState.phase2Pick = null;
       GameState.localTempPick = null;
       GameState.selectedWhiteDieForP2 = null;
       GameState.activeCrossedInPhase1 = false;
+      GameState.manualDiceDraft = createEmptyManualDiceDraft();
+      GameState.manualDiceError = '';
+      GameState.manualEditHistory = [];
+      GameState.manualTurnSnapshot = null;
+      GameState.manualRefusalMessage = '';
       GameState.victoryReason = '';
       GameState.lastAnimatedKey = null;
       GameState.journal = [];
@@ -4062,7 +4531,7 @@
       }
 
       renderAll();
-      showToast(`🎲 Tirage au sort : ${av.emoji} ${firstDisp} commence !`, 2600);
+      showToast(`${mode === 'MANUAL' ? '📝' : '🎲'} Tirage au sort : ${av.emoji} ${firstDisp} commence !`, 2600);
       AIScheduler.schedule();
     }
 
@@ -4071,11 +4540,21 @@
       document.getElementById('victory-modal').classList.add('hidden');
       document.getElementById('game-screen').classList.remove('hidden');
 
-      DiceArena3D.init();
-      DiceArena3D.resize();
-      DiceArena3D.setLockedColors(GameState.lockedRows);
-      DiceArena3D.arrangeDiceIdle();
-      DiceArena3D.highlightDice('ROLL');
+      const isManual = GameState.mode === 'MANUAL';
+      const dice3dSec = document.getElementById('dice-3d-section');
+      const manualDiceSec = document.getElementById('manual-dice-section');
+      const manualAllSheets = document.getElementById('manual-all-sheets');
+      if (dice3dSec) dice3dSec.classList.toggle('hidden', isManual);
+      if (manualDiceSec) manualDiceSec.classList.toggle('hidden', !isManual);
+      if (manualAllSheets) manualAllSheets.classList.toggle('hidden', !isManual);
+
+      if (!isManual) {
+        DiceArena3D.init();
+        DiceArena3D.resize();
+        DiceArena3D.setLockedColors(GameState.lockedRows);
+        DiceArena3D.arrangeDiceIdle();
+        DiceArena3D.highlightDice('ROLL');
+      }
     }
 
     function applyRemoteGameState(msg) {
@@ -4189,22 +4668,23 @@
       GameState.localTempPick = null;
       GameState.selectedWhiteDieForP2 = null;
 
-      const total = GameState.players.length;
-      for (let offset = 0; offset < total; offset++) {
-        const idx = (GameState.activePlayerIdx + offset) % total;
+      const order = getManualPhase1Order(GameState.players, GameState.activePlayerIdx);
+      order.forEach(idx => {
         GameState.phase1Order.push(idx);
         GameState.phase1Done[GameState.players[idx].id] = { acted: false, pick: null };
-      }
+      });
 
       GameState.viewingPlayerIdx = GameState.mode === 'MULTI_HOST' ? NetManager.myPlayerId : GameState.phase1Order[0];
-      DiceArena3D.highlightDice('PHASE_1');
+      if (GameState.mode !== 'MANUAL') {
+        DiceArena3D.highlightDice('PHASE_1');
+      }
 
       const whiteSum = GameState.dice.white1 + GameState.dice.white2;
       const roller = GameState.players[GameState.activePlayerIdx];
       addJournalEntry({
         kind: 'ROLL',
         playerId: roller ? roller.id : null,
-        text: `lance les dés blancs = ${whiteSum} (${GameState.dice.white1}+${GameState.dice.white2})`
+        text: `${GameState.mode === 'MANUAL' ? 'saisit' : 'lance'} les dés blancs = ${whiteSum} (${GameState.dice.white1}+${GameState.dice.white2})`
       });
       if (GameState.mode === 'MULTI_HOST') {
         NetManager.broadcastGameState({ kind: 'PHASE_1_START' });
@@ -4666,7 +5146,12 @@
           </button>
         `;
         document.getElementById('btn-play-again-same').addEventListener('click', () => {
-          startNewGame(GameState.mode === 'MULTI_HOST' ? 'MULTI_HOST' : 'LOCAL');
+          const nextMode = GameState.mode === 'MULTI_HOST'
+            ? 'MULTI_HOST'
+            : GameState.mode === 'MANUAL'
+              ? 'MANUAL'
+              : 'LOCAL';
+          startNewGame(nextMode);
         });
       }
 
@@ -4678,9 +5163,13 @@
       AIScheduler.clear();
       NetManager.disconnect();
       GameState.mode = 'LOCAL';
+      GameState.manualRefusalMessage = '';
       document.getElementById('victory-modal').classList.add('hidden');
       document.getElementById('confirm-modal').classList.add('hidden');
       document.getElementById('game-screen').classList.add('hidden');
+      document.getElementById('manual-dice-section').classList.add('hidden');
+      document.getElementById('manual-all-sheets').classList.add('hidden');
+      document.getElementById('dice-3d-section').classList.remove('hidden');
       document.getElementById('setup-screen').classList.remove('hidden');
       showWifiSubView('CHOICE');
       showOfflineSubView('CHOICE');
@@ -4800,11 +5289,131 @@
       document.getElementById('offline-guest-lobby').classList.toggle('hidden', view !== 'GUEST_LOBBY');
     }
 
+    function renderPlayerSetupList(listEl, { allowBots }) {
+      if (!listEl) return false;
+      listEl.innerHTML = '';
+      let hasAnyBot = false;
+
+      for (let i = 0; i < SetupState.count; i++) {
+        const p = SetupState.players[i];
+        if (allowBots && i > 0 && p.isBot) hasAnyBot = true;
+        const av = getPlayerAvatar(p);
+        const dispName = !allowBots && p.isBot && AI_BOT_NAMES.includes(String(p.name || '').trim())
+          ? (DEFAULT_NAMES[i] || `Joueur ${i + 1}`)
+          : p.name;
+
+        const row = document.createElement('div');
+        row.className = 'flex flex-col gap-1.5 bg-slate-800/80 border border-white/10 rounded-2xl p-2';
+        row.innerHTML = `
+          <div class="flex items-center gap-2">
+            <button type="button" data-idx="${i}" class="avatar-cycle-btn btn-3d w-11 h-11 rounded-xl ${av.bg} border text-2xl flex items-center justify-center shrink-0">
+              ${av.emoji}
+            </button>
+            <input type="text" maxlength="14" data-idx="${i}" value="${escapeHtml(dispName)}" placeholder="Joueur ${i + 1}"
+              class="player-name-input flex-1 min-w-0 bg-transparent text-white font-semibold text-base px-2 py-1.5 rounded-lg focus:outline-none focus:bg-slate-900/70" />
+            ${allowBots && i > 0 ? `
+              <button type="button" data-idx="${i}" class="bot-toggle-btn btn-3d px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0 border ${
+                p.isBot
+                  ? 'bg-violet-500/25 border-violet-400/50 text-violet-200'
+                  : 'bg-slate-900/80 border-white/15 text-slate-300'
+              }">
+                ${p.isBot ? '🤖 IA' : '👤 Humain'}
+              </button>
+            ` : i === 0
+              ? '<span class="px-2 py-1 rounded-lg text-[10px] font-bold uppercase bg-amber-400/15 text-amber-300 border border-amber-400/30 shrink-0">Vous</span>'
+              : '<span class="px-2 py-1 rounded-lg text-[10px] font-bold uppercase bg-emerald-400/15 text-emerald-300 border border-emerald-400/30 shrink-0">👤 Humain</span>'}
+          </div>
+          ${allowBots && i > 0 && p.isBot ? `
+            <div class="flex items-center justify-between gap-1.5 pl-13 pt-0.5">
+              <span class="text-[10px] font-bold uppercase tracking-wider text-violet-300/80">Niveau IA</span>
+              <div class="grid grid-cols-3 gap-1 flex-1 max-w-[230px]">
+                ${AI_LEVELS.map(lvl => `
+                  <button type="button" data-idx="${i}" data-lvl="${lvl.key}" class="bot-level-btn py-1 px-1.5 rounded-lg text-[11px] font-bold border transition-all ${
+                    p.botLevel === lvl.key
+                      ? 'bg-violet-500 text-white border-violet-300 shadow'
+                      : 'bg-slate-900/70 text-slate-300 border-white/10'
+                  }">${lvl.label}</button>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+        `;
+        listEl.appendChild(row);
+      }
+
+      listEl.querySelectorAll('.avatar-cycle-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.idx);
+          const nextIdx = (SetupState.players[idx].avatarIdx + 1) % AVATAR_PRESETS.length;
+          SetupState.players[idx].avatarIdx = nextIdx;
+          SetupState.players[idx].emoji = getAvatarPreset(nextIdx).emoji;
+          if (idx === 0) {
+            applyDeviceProfileToSetup({
+              name: SetupState.players[0].name,
+              emoji: SetupState.players[0].emoji,
+              avatarIdx: nextIdx
+            }, true);
+          }
+          renderSetupScreen();
+        });
+      });
+
+      listEl.querySelectorAll('.player-name-input').forEach(inp => {
+        inp.addEventListener('input', (e) => {
+          const idx = Number(inp.dataset.idx);
+          SetupState.players[idx].name = e.target.value;
+        });
+        inp.addEventListener('change', (e) => {
+          const idx = Number(inp.dataset.idx);
+          if (idx === 0) {
+            const res = validatePlayerName(e.target.value, SetupState.wifiProfile.name || DEFAULT_NAMES[0]);
+            e.target.value = res.value;
+            applyDeviceProfileToSetup({
+              name: res.value,
+              emoji: SetupState.players[0].emoji || getAvatarPreset(SetupState.players[0].avatarIdx).emoji,
+              avatarIdx: SetupState.players[0].avatarIdx
+            }, true);
+            renderSetupScreen();
+          }
+        });
+      });
+
+      if (allowBots) {
+        listEl.querySelectorAll('.bot-toggle-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.idx);
+            const p = SetupState.players[idx];
+            p.isBot = !p.isBot;
+            if (p.isBot) {
+              if (DEFAULT_NAMES.includes(p.name.trim()) || !p.name.trim()) {
+                const used = new Set(SetupState.players.map((x, j) => (j !== idx ? x.name : '')));
+                p.name = AI_BOT_NAMES.find(n => !used.has(n)) || `Bot ${idx}`;
+              }
+            } else if (AI_BOT_NAMES.includes(p.name.trim())) {
+              p.name = DEFAULT_NAMES[idx] || `Joueur ${idx + 1}`;
+            }
+            renderSetupScreen();
+          });
+        });
+
+        listEl.querySelectorAll('.bot-level-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.idx);
+            SetupState.players[idx].botLevel = btn.dataset.lvl;
+            renderSetupScreen();
+          });
+        });
+      }
+
+      return hasAnyBot;
+    }
+
     function renderSetupScreen() {
       const tabs = [
         { id: 'tab-mode-local', key: 'LOCAL', activeClass: 'btn-gold', panel: 'setup-local-panel' },
         { id: 'tab-mode-wifi', key: 'WIFI', activeClass: 'btn-sky', panel: 'setup-wifi-panel' },
-        { id: 'tab-mode-offline', key: 'OFFLINE', activeClass: 'btn-violet', panel: 'setup-offline-panel' }
+        { id: 'tab-mode-offline', key: 'OFFLINE', activeClass: 'btn-violet', panel: 'setup-offline-panel' },
+        { id: 'tab-mode-manual', key: 'MANUAL', activeClass: 'btn-emerald', panel: 'setup-manual-panel' }
       ];
 
       tabs.forEach(t => {
@@ -4842,57 +5451,17 @@
       const oInp = document.getElementById('offline-name-input');
       if (document.activeElement !== oInp) oInp.value = SetupState.offlineProfile.name;
 
-      // Mode Local
+      // Sélecteur nombre de joueurs (partagé Local & Saisie)
+      const countActiveClass = SetupState.tab === 'MANUAL' ? 'btn-emerald' : 'btn-gold';
       document.querySelectorAll('.count-btn').forEach(btn => {
         const c = Number(btn.dataset.count);
         btn.className = c === SetupState.count
-          ? 'count-btn btn-3d btn-gold py-2 rounded-xl font-display font-bold text-lg'
+          ? `count-btn btn-3d ${countActiveClass} py-2 rounded-xl font-display font-bold text-lg`
           : 'count-btn btn-3d py-2 rounded-xl font-display font-bold text-lg bg-slate-800 border border-white/10 text-slate-300';
       });
 
-      const list = document.getElementById('player-inputs-list');
-      list.innerHTML = '';
-      let hasAnyBot = false;
-      for (let i = 0; i < SetupState.count; i++) {
-        const p = SetupState.players[i];
-        if (i > 0 && p.isBot) hasAnyBot = true;
-        const av = getPlayerAvatar(p);
-        const row = document.createElement('div');
-        row.className = 'flex flex-col gap-1.5 bg-slate-800/80 border border-white/10 rounded-2xl p-2';
-        row.innerHTML = `
-          <div class="flex items-center gap-2">
-            <button type="button" data-idx="${i}" class="avatar-cycle-btn btn-3d w-11 h-11 rounded-xl ${av.bg} border text-2xl flex items-center justify-center shrink-0">
-              ${av.emoji}
-            </button>
-            <input type="text" maxlength="14" data-idx="${i}" value="${escapeHtml(p.name)}" placeholder="Joueur ${i + 1}"
-              class="player-name-input flex-1 min-w-0 bg-transparent text-white font-semibold text-base px-2 py-1.5 rounded-lg focus:outline-none focus:bg-slate-900/70" />
-            ${i > 0 ? `
-              <button type="button" data-idx="${i}" class="bot-toggle-btn btn-3d px-2.5 py-1.5 rounded-xl text-xs font-bold shrink-0 border ${
-                p.isBot
-                  ? 'bg-violet-500/25 border-violet-400/50 text-violet-200'
-                  : 'bg-slate-900/80 border-white/15 text-slate-300'
-              }">
-                ${p.isBot ? '🤖 IA' : '👤 Humain'}
-              </button>
-            ` : '<span class="px-2 py-1 rounded-lg text-[10px] font-bold uppercase bg-amber-400/15 text-amber-300 border border-amber-400/30 shrink-0">Vous</span>'}
-          </div>
-          ${i > 0 && p.isBot ? `
-            <div class="flex items-center justify-between gap-1.5 pl-13 pt-0.5">
-              <span class="text-[10px] font-bold uppercase tracking-wider text-violet-300/80">Niveau IA</span>
-              <div class="grid grid-cols-3 gap-1 flex-1 max-w-[230px]">
-                ${AI_LEVELS.map(lvl => `
-                  <button type="button" data-idx="${i}" data-lvl="${lvl.key}" class="bot-level-btn py-1 px-1.5 rounded-lg text-[11px] font-bold border transition-all ${
-                    p.botLevel === lvl.key
-                      ? 'bg-violet-500 text-white border-violet-300 shadow'
-                      : 'bg-slate-900/70 text-slate-300 border-white/10'
-                  }">${lvl.label}</button>
-                `).join('')}
-              </div>
-            </div>
-          ` : ''}
-        `;
-        list.appendChild(row);
-      }
+      const hasAnyBot = renderPlayerSetupList(document.getElementById('player-inputs-list'), { allowBots: true });
+      renderPlayerSetupList(document.getElementById('manual-player-inputs-list'), { allowBots: false });
 
       const speedBar = document.getElementById('local-ai-speed-bar');
       if (speedBar) {
@@ -4904,68 +5473,6 @@
           }`;
         });
       }
-
-      list.querySelectorAll('.avatar-cycle-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const idx = Number(btn.dataset.idx);
-          const nextIdx = (SetupState.players[idx].avatarIdx + 1) % AVATAR_PRESETS.length;
-          SetupState.players[idx].avatarIdx = nextIdx;
-          SetupState.players[idx].emoji = getAvatarPreset(nextIdx).emoji;
-          if (idx === 0) {
-            applyDeviceProfileToSetup({
-              name: SetupState.players[0].name,
-              emoji: SetupState.players[0].emoji,
-              avatarIdx: nextIdx
-            }, true);
-          }
-          renderSetupScreen();
-        });
-      });
-
-      list.querySelectorAll('.player-name-input').forEach(inp => {
-        inp.addEventListener('input', (e) => {
-          const idx = Number(inp.dataset.idx);
-          SetupState.players[idx].name = e.target.value;
-        });
-        inp.addEventListener('change', (e) => {
-          const idx = Number(inp.dataset.idx);
-          if (idx === 0) {
-            const res = validatePlayerName(e.target.value, SetupState.wifiProfile.name || DEFAULT_NAMES[0]);
-            e.target.value = res.value;
-            applyDeviceProfileToSetup({
-              name: res.value,
-              emoji: SetupState.players[0].emoji || getAvatarPreset(SetupState.players[0].avatarIdx).emoji,
-              avatarIdx: SetupState.players[0].avatarIdx
-            }, true);
-            renderSetupScreen();
-          }
-        });
-      });
-
-      list.querySelectorAll('.bot-toggle-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const idx = Number(btn.dataset.idx);
-          const p = SetupState.players[idx];
-          p.isBot = !p.isBot;
-          if (p.isBot) {
-            if (DEFAULT_NAMES.includes(p.name.trim()) || !p.name.trim()) {
-              const used = new Set(SetupState.players.map((x, j) => (j !== idx ? x.name : '')));
-              p.name = AI_BOT_NAMES.find(n => !used.has(n)) || `Bot ${idx}`;
-            }
-          } else if (AI_BOT_NAMES.includes(p.name.trim())) {
-            p.name = DEFAULT_NAMES[idx] || `Joueur ${idx + 1}`;
-          }
-          renderSetupScreen();
-        });
-      });
-
-      list.querySelectorAll('.bot-level-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const idx = Number(btn.dataset.idx);
-          SetupState.players[idx].botLevel = btn.dataset.lvl;
-          renderSetupScreen();
-        });
-      });
     }
 
     function renderAll(animateSheet = false) {
@@ -5107,14 +5614,193 @@
       });
     }
 
+    function renderManualDiceSection() {
+      const activeP = GameState.players[GameState.activePlayerIdx];
+      if (!activeP) return;
+      const activeAv = getPlayerAvatar(activeP);
+      const activeDisp = formatPlayerDisplayName(activeP);
+      const pillText = document.getElementById('manual-phase-pill-text');
+      const correctTopBtn = document.getElementById('btn-manual-correct-top');
+      const inputCard = document.getElementById('manual-dice-input-card');
+      const summaryCard = document.getElementById('manual-dice-summary-card');
+
+      const canCorrectTurn = GameState.phase === 'PHASE_1' || GameState.phase === 'PHASE_2';
+      if (correctTopBtn) correctTopBtn.classList.toggle('hidden', !canCorrectTurn);
+
+      if (GameState.phase === 'MANUAL_INPUT') {
+        if (pillText) pillText.textContent = `Saisie des dés • ${activeDisp}`;
+        if (summaryCard) summaryCard.classList.add('hidden');
+        if (!inputCard) return;
+        inputCard.classList.remove('hidden');
+
+        const w1 = GameState.manualDiceDraft.white1;
+        const w2 = GameState.manualDiceDraft.white2;
+        const hasBothWhites = Number.isInteger(w1) && Number.isInteger(w2);
+        const wSumText = hasBothWhites ? `${w1} + ${w2} = ${w1 + w2}` : `${w1 ?? '?'} + ${w2 ?? '?'} = —`;
+
+        inputCard.innerHTML = `
+          <div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-slate-950/75 border border-white/10">
+            <div class="text-xs sm:text-sm font-bold text-white flex items-center gap-1.5">
+              <span>${activeAv.emoji}</span>
+              <span>${escapeHtml(activeDisp)} saisit les dés de la table</span>
+            </div>
+            <div class="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/50 text-amber-300 font-display font-bold text-xs sm:text-sm">
+              Blancs : ${wSumText}
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            ${MANUAL_DIE_DEFS.map(def => {
+              const isLockedColor = !def.isWhite && GameState.lockedRows[def.key];
+              const curVal = GameState.manualDiceDraft[def.key];
+              if (isLockedColor) {
+                const lockerName = getRowLockerName(GameState, def.key);
+                return `
+                  <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-950/55 border border-white/10 opacity-75">
+                    <span class="px-2 py-0.5 rounded-md text-[11px] font-bold ${def.badgeClass}">${escapeHtml(def.label)}</span>
+                    <span class="text-[11px] font-semibold text-slate-300">🔒 Clôturée par ${escapeHtml(lockerName)} — dé retiré</span>
+                  </div>
+                `;
+              }
+              return `
+                <div class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl bg-slate-950/65 border ${curVal ? 'border-emerald-400/40' : 'border-white/10'}">
+                  <span class="w-20 shrink-0 px-2 py-1 rounded-lg text-[11px] font-bold text-center ${def.badgeClass}">${escapeHtml(def.label)}</span>
+                  <div class="grid grid-cols-6 gap-1 flex-1">
+                    ${[1, 2, 3, 4, 5, 6].map(n => `
+                      <button type="button" data-die="${def.key}" data-val="${n}" aria-pressed="${curVal === n}"
+                        class="manual-die-pick-btn btn-3d h-9 rounded-lg font-display font-bold text-sm border transition-all ${
+                          curVal === n
+                            ? def.activeClass
+                            : 'bg-slate-800/90 text-slate-200 border-white/15 hover:border-white/35'
+                        }">${n}</button>
+                    `).join('')}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          ${GameState.manualDiceError ? `
+            <div id="manual-dice-error" class="px-3 py-2 rounded-xl bg-rose-500/20 border border-rose-400/50 text-rose-200 text-xs font-bold">
+              ⚠️ ${escapeHtml(GameState.manualDiceError)}
+            </div>
+          ` : ''}
+
+          <div class="flex items-center gap-2 pt-0.5">
+            <button id="btn-manual-undo-die" type="button" ${GameState.manualEditHistory.length === 0 ? 'disabled' : ''}
+              class="btn-3d btn-slate px-3 py-2 rounded-xl text-xs font-bold">
+              ↩️ Corriger
+            </button>
+            <button id="btn-manual-clear-dice" type="button"
+              class="btn-3d btn-slate px-3 py-2 rounded-xl text-xs font-bold">
+              🗑️ Effacer
+            </button>
+            <span class="flex-1 text-right text-[11px] text-slate-400">Entiers 1–6 requis</span>
+          </div>
+        `;
+
+        inputCard.querySelectorAll('.manual-die-pick-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            setManualDieValue(btn.dataset.die, Number(btn.dataset.val));
+          });
+        });
+        const undoDieBtn = document.getElementById('btn-manual-undo-die');
+        if (undoDieBtn) undoDieBtn.addEventListener('click', undoLastManualDie);
+        const clearDiceBtn = document.getElementById('btn-manual-clear-dice');
+        if (clearDiceBtn) clearDiceBtn.addEventListener('click', clearManualDiceDraft);
+        return;
+      }
+
+      if (inputCard) inputCard.classList.add('hidden');
+      if (!summaryCard) return;
+      summaryCard.classList.remove('hidden');
+
+      if (GameState.phase === 'PHASE_1') {
+        pillText.textContent = `Action 1 • Dés blancs (Dans l'ordre du tour)`;
+      } else if (GameState.phase === 'PHASE_2') {
+        pillText.textContent = `Action 2 • ${activeDisp} (Blanc + Couleur)`;
+      } else {
+        pillText.textContent = `Partie terminée`;
+      }
+
+      const w1 = GameState.dice.white1;
+      const w2 = GameState.dice.white2;
+      const wSum = w1 + w2;
+      const isP1 = GameState.phase === 'PHASE_1';
+      const isP2 = GameState.phase === 'PHASE_2';
+      const canFilterP2 = isP2 && canInteractWithViewedSheet();
+      const selW = GameState.selectedWhiteDieForP2;
+
+      const whitesHtml = isP1
+        ? `
+          <div class="flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-400/20 border border-amber-400/60 shadow">
+            <span class="w-6 h-6 rounded-md bg-white text-slate-900 font-display font-bold text-sm flex items-center justify-center shadow">${w1}</span>
+            <span class="text-slate-300 font-bold text-xs">+</span>
+            <span class="w-6 h-6 rounded-md bg-white text-slate-900 font-display font-bold text-sm flex items-center justify-center shadow">${w2}</span>
+            <span class="text-amber-300 font-display font-bold text-sm ml-1">= ${wSum}</span>
+          </div>
+        `
+        : `
+          <div class="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-slate-800/90 border border-white/10">
+            <button type="button" data-wdie="white1" class="manual-white-die-btn w-6 h-6 rounded-md bg-white text-slate-900 font-display font-bold text-sm flex items-center justify-center shadow transition-transform ${
+              selW === 'white1' ? 'ring-2 ring-amber-400 scale-110' : selW === 'white2' ? 'opacity-45' : ''
+            }">${w1}</button>
+            <span class="text-slate-400 font-bold text-xs">/</span>
+            <button type="button" data-wdie="white2" class="manual-white-die-btn w-6 h-6 rounded-md bg-white text-slate-900 font-display font-bold text-sm flex items-center justify-center shadow transition-transform ${
+              selW === 'white2' ? 'ring-2 ring-amber-400 scale-110' : selW === 'white1' ? 'opacity-45' : ''
+            }">${w2}</button>
+          </div>
+        `;
+
+      const colorsHtml = ROW_DEFS.map(r => {
+        if (GameState.lockedRows[r.key]) {
+          return `<span class="w-6 h-6 rounded-md bg-slate-800/80 border border-white/10 text-slate-400 text-[11px] flex items-center justify-center" title="Clôturée par ${escapeHtml(getRowLockerName(GameState, r.key))}">🔒</span>`;
+        }
+        const styleBg = r.key === 'red' ? 'bg-red-500 text-white'
+                      : r.key === 'yellow' ? 'bg-yellow-400 text-slate-900'
+                      : r.key === 'green' ? 'bg-green-500 text-white'
+                      : 'bg-blue-500 text-white';
+        return `<span class="w-6 h-6 rounded-md ${styleBg} font-display font-bold text-sm flex items-center justify-center shadow ${isP2 ? 'ring-2 ring-white/80 scale-105' : 'opacity-65'}">${GameState.dice[r.key]}</span>`;
+      }).join('');
+
+      summaryCard.innerHTML = `
+        <div class="flex items-center gap-1.5">${whitesHtml}</div>
+        <div class="flex items-center gap-1.5">${colorsHtml}</div>
+      `;
+
+      if (canFilterP2) {
+        summaryCard.querySelectorAll('.manual-white-die-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const key = btn.dataset.wdie;
+            GameState.selectedWhiteDieForP2 = GameState.selectedWhiteDieForP2 === key ? null : key;
+            SoundEngine.playNext();
+            renderAll();
+          });
+        });
+      }
+    }
+
     function renderDiceSummaryAndPhase() {
+      if (GameState.mode === 'MANUAL') {
+        renderManualDiceSection();
+        return;
+      }
       const activeP = GameState.players[GameState.activePlayerIdx];
       const pillText = document.getElementById('phase-pill-text');
       const rollOverlay = document.getElementById('roll-tap-overlay');
       const isMyTurnToRoll = !activeP.isBot && (!NetManager.isMulti() || activeP.id === NetManager.myPlayerId);
 
       const activeDisp = formatPlayerDisplayName(activeP);
-      if (GameState.phase === 'ROLL') {
+      if (GameState.phase === 'MANUAL_INPUT') {
+        const draftCheck = validateManualDiceInput(GameState.manualDiceDraft, GameState.lockedRows);
+        dock.innerHTML = `
+          <button id="dock-btn-submit-manual-dice" type="button"
+            class="btn-3d ${draftCheck.valid ? 'btn-emerald' : 'btn-slate'} w-full py-3.5 sm:py-4 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2">
+            <span>✅</span> ${draftCheck.valid ? `Valider les dés (Blancs = ${draftCheck.whiteSum})` : `Valider les dés (${escapeHtml(activeDisp)})`}
+          </button>
+        `;
+        document.getElementById('dock-btn-submit-manual-dice').addEventListener('click', submitManualDiceInput);
+      } else if (GameState.phase === 'ROLL') {
         pillText.textContent = `Tour de ${activeDisp} • À lancer`;
         rollOverlay.classList.toggle('hidden', !isMyTurnToRoll);
       } else if (GameState.phase === 'ROLLING') {
@@ -5243,6 +5929,10 @@
       const instr = document.getElementById('sheet-instruction');
       if (isPeekingOther) {
         instr.textContent = `Score actuel : ${getTotalScore(player, tempPick)} pts (consultation)`;
+      } else if (GameState.phase === 'MANUAL_INPUT') {
+        instr.textContent = isViewingActive
+          ? 'Saisissez les valeurs des vrais dés ci-dessus.'
+          : `En attente de la saisie de ${activeDisp}...`;
       } else if (GameState.phase === 'ROLL') {
         instr.textContent = isViewingActive ? 'Touchez « Lancer les dés » pour jouer !' : `En attente du lancer de ${activeDisp}...`;
       } else if (GameState.phase === 'ROLLING') {
@@ -5392,7 +6082,16 @@
       const activeAv = getPlayerAvatar(activePlayer);
       const activeDisp = formatPlayerDisplayName(activePlayer);
 
-      if (GameState.phase === 'ROLL') {
+      if (GameState.phase === 'MANUAL_INPUT') {
+        const draftCheck = validateManualDiceInput(GameState.manualDiceDraft, GameState.lockedRows);
+        dock.innerHTML = `
+          <button id="dock-btn-submit-manual-dice" type="button"
+            class="btn-3d ${draftCheck.valid ? 'btn-emerald' : 'btn-slate'} w-full py-3.5 sm:py-4 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2">
+            <span>✅</span> ${draftCheck.valid ? `Valider les dés (Blancs = ${draftCheck.whiteSum})` : `Valider les dés (${escapeHtml(activeDisp)})`}
+          </button>
+        `;
+        document.getElementById('dock-btn-submit-manual-dice').addEventListener('click', submitManualDiceInput);
+      } else if (GameState.phase === 'ROLL') {
         if (activePlayer.isBot) {
           dock.innerHTML = `
             <button type="button" disabled class="btn-3d btn-slate w-full py-3.5 sm:py-4 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2">
@@ -5795,7 +6494,7 @@
     };
 
     function bindAllEvents() {
-      // Onglets des 3 Modes
+      // Onglets des 4 Modes
       document.getElementById('tab-mode-local').addEventListener('click', () => {
         NetManager.disconnect();
         SetupState.tab = 'LOCAL';
@@ -5813,8 +6512,13 @@
         showOfflineSubView('CHOICE');
         renderSetupScreen();
       });
+      document.getElementById('tab-mode-manual').addEventListener('click', () => {
+        NetManager.disconnect();
+        SetupState.tab = 'MANUAL';
+        renderSetupScreen();
+      });
 
-      // Mode 1 : Local
+      // Mode 1 : Local & Mode 4 : Saisie
       document.querySelectorAll('.count-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           SetupState.count = Number(btn.dataset.count);
@@ -5822,6 +6526,12 @@
         });
       });
       document.getElementById('btn-start-local').addEventListener('click', () => startNewGame('LOCAL'));
+      document.getElementById('btn-start-manual').addEventListener('click', () => startNewGame('MANUAL'));
+      document.getElementById('btn-manual-correct-top').addEventListener('click', correctManualDiceInput);
+      document.getElementById('btn-dismiss-manual-refusal').addEventListener('click', () => {
+        GameState.manualRefusalMessage = '';
+        renderScorecard();
+      });
       document.querySelectorAll('.ai-speed-setup-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           SetupState.aiSpeed = btn.dataset.aispeed === 'fast' ? 'fast' : 'normal';
