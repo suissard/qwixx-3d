@@ -7097,9 +7097,22 @@
         if (a !== e) throw new Error(`${msg || 'Mismatch'}: attendu ${e}, reçu ${a}`);
       }
 
+      const savedMode = GameState.mode;
       const savedLocks = { ...GameState.lockedRows };
+      const savedLockedBy = { ...GameState.lockedBy };
       const savedPlayers = GameState.players;
+      const savedActiveIdx = GameState.activePlayerIdx;
+      const savedViewingIdx = GameState.viewingPlayerIdx;
+      const savedPhase = GameState.phase;
+      const savedDice = { ...GameState.dice };
+      const savedP1Order = [...GameState.phase1Order];
+      const savedP1Done = GameState.phase1Done;
+      const savedP2Pick = GameState.phase2Pick;
+      const savedActiveCrossed = GameState.activeCrossedInPhase1;
       const savedJournal = GameState.journal;
+      const savedDraft = { ...GameState.manualDiceDraft };
+      const savedManualSnap = GameState.manualTurnSnapshot;
+      const savedManualRefusal = GameState.manualRefusalMessage;
       try {
         test('Règle : une ligne fermée n’accepte plus de croix', () => {
           GameState.lockedRows = { red: true, yellow: false, green: false, blue: false };
@@ -7466,10 +7479,239 @@
           assertEq(formatPlayerDisplayName(p0, GameState.players), 'Alex #1', 'homonyme 1 lisible');
           assertEq(formatPlayerDisplayName(p1, GameState.players), 'Alex #2', 'homonyme 2 lisible');
         });
+
+        test('Saisie : validation des dés (bornes 1–6, non entiers/incomplets refusés) et somme des blancs', () => {
+          const ok = validateManualDiceInput({ white1: 3, white2: 5, red: 2, yellow: 6, green: 1, blue: 4 });
+          assert(ok.valid, 'saisie valide acceptée');
+          assertEq(ok.whiteSum, 8, 'somme des blancs 3+5=8');
+          assertEq(ok.dice.red, 2, 'dé rouge conservé');
+
+          assert(!validateManualDiceInput({ white1: 0, white2: 4, red: 2, yellow: 3, green: 5, blue: 6 }).valid, '0 hors bornes refusé');
+          assert(!validateManualDiceInput({ white1: 3, white2: 7, red: 2, yellow: 3, green: 5, blue: 6 }).valid, '7 hors bornes refusé');
+          assert(!validateManualDiceInput({ white1: -1, white2: 4, red: 2, yellow: 3, green: 5, blue: 6 }).valid, '-1 refusé');
+          assert(!validateManualDiceInput({ white1: 3.5, white2: 4, red: 2, yellow: 3, green: 5, blue: 6 }).valid, 'flottant 3.5 refusé');
+          assert(!validateManualDiceInput({ white1: '2.5', white2: 4, red: 2, yellow: 3, green: 5, blue: 6 }).valid, 'chaîne flottante refusée');
+          assert(!validateManualDiceInput({ white1: 'abc', white2: 4, red: 2, yellow: 3, green: 5, blue: 6 }).valid, 'texte refusé');
+          assert(!validateManualDiceInput({ white1: 3, white2: 4, red: 2, yellow: 3, green: 5, blue: null }).valid, 'saisie incomplète (blue null) refusée');
+          assert(!validateManualDiceInput({ white1: 3, white2: 4, red: 2, yellow: 3, green: 5 }).valid, 'saisie incomplète (champ absent) refusée');
+
+          const withLockedRow = validateManualDiceInput(
+            { white1: 6, white2: 6, red: null, yellow: 2, green: 3, blue: 4 },
+            { red: true, yellow: false, green: false, blue: false }
+          );
+          assert(withLockedRow.valid && withLockedRow.whiteSum === 12, 'dé d’une rangée déjà clôturée non requis');
+        });
+
+        test('Saisie : ordre des tours (actif -> autres dans l’ordre -> joueur suivant) et correction des dés', () => {
+          const players = [
+            createPlayerData(0, 'Maman', 0),
+            createPlayerData(1, 'Papa', 1),
+            createPlayerData(2, 'Léo', 2),
+            createPlayerData(3, 'Emma', 3)
+          ];
+          assertEq(getManualPhase1Order(players, 2), [2, 3, 0, 1], 'ordre Phase 1 depuis joueur 2');
+          assertEq(getManualPhase1Order(players, 0), [0, 1, 2, 3], 'ordre Phase 1 depuis joueur 0');
+
+          GameState.mode = 'MANUAL';
+          GameState.players = players;
+          GameState.activePlayerIdx = 1;
+          GameState.viewingPlayerIdx = 1;
+          GameState.lockedRows = { red: false, yellow: false, green: false, blue: false };
+          GameState.lockedBy = { red: null, yellow: null, green: null, blue: null };
+          GameState.phase = 'MANUAL_INPUT';
+          GameState.manualDiceDraft = { white1: 3, white2: 4, red: 2, yellow: 5, green: 1, blue: 6 };
+          GameState.journal = [];
+
+          submitManualDiceInput();
+          assertEq(GameState.phase, 'PHASE_1', 'passage en PHASE_1 après saisie valide');
+          assertEq(GameState.phase1Order, [1, 2, 3, 0], 'ordre actif(1) -> 2 -> 3 -> 0');
+          assertEq(GameState.viewingPlayerIdx, 1, 'le joueur actif (1) joue en premier');
+
+          // Léo (idx 2) ne peut pas agir avant Papa (1) -> confirmPhase1CurrentPlayer suit l'ordre
+          confirmPhase1CurrentPlayer(); // 1 passe
+          assertEq(GameState.viewingPlayerIdx, 2, 'après actif(1), tour de 2');
+
+          // Test correction des dés en cours de tour : retour propre en MANUAL_INPUT
+          GameState.phase1Done[GameState.players[2].id].pick = { row: 'red', idx: 5 };
+          confirmPhase1CurrentPlayer(); // 2 coche rouge 7
+          assertEq(GameState.players[2].rows.red, [5], 'croix posée avant correction');
+          correctManualDiceInput();
+          assertEq(GameState.phase, 'MANUAL_INPUT', 'correction ramène en MANUAL_INPUT');
+          assertEq(GameState.players[2].rows.red, [], 'correction annule les croix du tour erroné');
+
+          // Re-validation et tour complet jusqu'au joueur suivant (2)
+          GameState.manualDiceDraft = { white1: 2, white2: 5, red: 3, yellow: 4, green: 6, blue: 1 };
+          submitManualDiceInput();
+          confirmPhase1CurrentPlayer(); // 1
+          confirmPhase1CurrentPlayer(); // 2
+          confirmPhase1CurrentPlayer(); // 3
+          confirmPhase1CurrentPlayer(); // 0
+          assertEq(GameState.phase, 'PHASE_2', 'passage en PHASE_2 après tous les joueurs');
+          assertEq(GameState.viewingPlayerIdx, 1, 'PHASE_2 revient au joueur actif (1)');
+          confirmPhase2();
+          assertEq(GameState.activePlayerIdx, 2, 'passage au joueur suivant (2)');
+          assertEq(GameState.phase, 'MANUAL_INPUT', 'nouveau tour commence en MANUAL_INPUT');
+        });
+
+        test('Saisie : verrouillage prioritaire (actif puis ordre du tour), refus explicite et coups restants', () => {
+          const p0 = createPlayerData(0, 'Maman', 0);
+          const p1 = createPlayerData(1, 'Papa', 1);
+          const p2 = createPlayerData(2, 'Léo', 2);
+          p0.rows.red = [0, 1, 2, 3, 4];
+          p1.rows.red = [0, 1, 2, 3, 4];
+          p2.rows.red = [0, 1, 2, 3, 4];
+          p2.rows.yellow = [0, 1, 2, 3, 4]; // Coup alternatif disponible pour Léo
+
+          const prio = getManualLockPriorityList([p0, p1, p2], 1, 'red', 12, { red: false, yellow: false, green: false, blue: false });
+          assertEq(prio.map(x => x.playerId), [1, 2, 0], 'priorité de clôture : actif (1) -> ordre du tour (2, 0)');
+
+          const simState = {
+            players: [p0, p1, p2],
+            activePlayerIdx: 1,
+            phase: 'PHASE_1',
+            dice: { white1: 6, white2: 6, red: 2, yellow: 3, green: 4, blue: 5 },
+            lockedRows: { red: false, yellow: false, green: false, blue: false },
+            lockedBy: { red: null, yellow: null, green: null, blue: null },
+            activeCrossedInPhase1: false
+          };
+
+          // Même si Léo (2) soumet avant Papa (1) dans un lot, la priorité donne le verrou à Papa (actif)
+          const resList = resolveManualSimultaneousLockClaims(simState, [
+            { playerId: 2, row: 'red', idx: 10 },
+            { playerId: 1, row: 'red', idx: 10 }
+          ]);
+
+          const papaRes = resList.find(r => r.claim.playerId === 1).result;
+          const leoRes = resList.find(r => r.claim.playerId === 2).result;
+          assert(papaRes.ok && papaRes.lockedRow === 'red', 'le joueur actif (Papa) obtient le verrou');
+          assertEq(simState.lockedBy.red, 1, 'lockedBy.red = Papa (1)');
+          assert(!leoRes.ok && leoRes.reason === 'ROW_ALREADY_LOCKED', 'la deuxième tentative (Léo) est refusée');
+          assert(leoRes.message.includes('déjà verrouillée par Papa'), 'message de refus explicite avec nom du verrouilleur');
+          assert(leoRes.remainingMoves.some(m => m.row === 'yellow' && m.idx === 10), 'Léo conserve ses coups restants valides (Jaune 12)');
+
+          const altRes = attemptManualCross(simState, 2, 'yellow', 10);
+          assert(altRes.ok && altRes.lockedRow === 'yellow', 'Léo peut jouer son autre coup légal sans être bloqué');
+        });
+
+        test('Saisie : le joueur qui a verrouillé peut cocher la dernière case, les autres non', () => {
+          const p0 = createPlayerData(0, 'Maman', 0);
+          const p1 = createPlayerData(1, 'Papa', 1);
+          p0.rows.red = [0, 1, 2, 3, 4];
+          p1.rows.red = [0, 1, 2, 3, 4];
+
+          const st = {
+            players: [p0, p1],
+            activePlayerIdx: 0,
+            phase: 'PHASE_1',
+            dice: { white1: 6, white2: 6, red: 3, yellow: 4, green: 5, blue: 2 },
+            lockedRows: { red: true, yellow: false, green: false, blue: false },
+            lockedBy: { red: 0, yellow: null, green: null, blue: null },
+            activeCrossedInPhase1: false
+          };
+
+          assert(canManualCrossCell(st, p0, 'red', 10), 'le verrouilleur (Maman) garde le droit de cocher la dernière case');
+          assert(!canManualCrossCell(st, p0, 'red', 5), 'le verrouilleur ne peut pas cocher une case intermédiaire après verrouillage');
+          assert(!canManualCrossCell(st, p1, 'red', 10), 'un autre joueur (Papa) ne peut pas cocher la dernière case');
+
+          const denied = attemptManualCross(st, 1, 'red', 10);
+          assert(!denied.ok && denied.reason === 'ROW_ALREADY_LOCKED', 'tentative de Papa refusée');
+          const allowed = attemptManualCross(st, 0, 'red', 10);
+          assert(allowed.ok && p0.rows.red.includes(10), 'Maman peut cocher la dernière case');
+          assert(!canManualCrossCell(st, p0, 'red', 10), 'une fois cochée, la dernière case n’est plus recochable');
+        });
+
+        test('Saisie : détection « aucun coup possible » sur un panel de feuilles (dont feuille fermée)', () => {
+          const active = createPlayerData(0, 'Maman', 0);
+          const baseDice = { white1: 3, white2: 4, red: 2, yellow: 5, green: 1, blue: 6 }; // blancs = 7
+
+          // 1. Feuille où toutes les lignes sont verrouillées par un autre
+          const pAllLocked = createPlayerData(1, 'Papa', 1);
+          const stAllLocked = {
+            players: [active, pAllLocked],
+            activePlayerIdx: 0,
+            phase: 'PHASE_1',
+            dice: baseDice,
+            lockedRows: { red: true, yellow: true, green: true, blue: true },
+            lockedBy: { red: 0, yellow: 0, green: 0, blue: 0 },
+            activeCrossedInPhase1: false
+          };
+          const passClosed = evaluateManualPassState(stAllLocked, pAllLocked);
+          assert(passClosed.highlightPass && !passClosed.hasLegalMoves, 'feuille totalement fermée -> Passer mis en avant');
+          assert(passClosed.explanation.includes('Aucun coup possible'), 'explication claire fournie');
+
+          // 2. Feuille où toutes les cases au-delà du 7 sont déjà dépassées
+          const pPassed7 = createPlayerData(1, 'Léo', 2);
+          pPassed7.rows = { red: [6], yellow: [7], green: [6], blue: [8] }; // rightmost >= idx(7) dans toutes les rangées
+          const stPassed = {
+            players: [active, pPassed7],
+            activePlayerIdx: 0,
+            phase: 'PHASE_1',
+            dice: baseDice,
+            lockedRows: { red: false, yellow: false, green: false, blue: false },
+            lockedBy: { red: null, yellow: null, green: null, blue: null },
+            activeCrossedInPhase1: false
+          };
+          assert(evaluateManualPassState(stPassed, pPassed7).highlightPass, 'aucune case accessible à droite -> Passer mis en avant');
+
+          // 3. Feuille où seule la dernière case (12) correspond mais < 5 croix
+          const pLessThan5 = createPlayerData(1, 'Emma', 3);
+          pLessThan5.rows = { red: [0, 1], yellow: [0, 1, 2], green: [10], blue: [10] };
+          const st12 = {
+            players: [active, pLessThan5],
+            activePlayerIdx: 0,
+            phase: 'PHASE_1',
+            dice: { white1: 6, white2: 6, red: 1, yellow: 1, green: 1, blue: 1 },
+            lockedRows: { red: false, yellow: false, green: true, blue: true },
+            lockedBy: { red: null, yellow: null, green: 0, blue: 0 },
+            activeCrossedInPhase1: false
+          };
+          assert(evaluateManualPassState(st12, pLessThan5).highlightPass, '12 impossible avec <5 croix -> Passer mis en avant');
+
+          // 4. Phase 2 avec coups impossibles -> mise en avant + avertissement coup manqué
+          active.rows = { red: [9], yellow: [9], green: [9], blue: [9] };
+          const stP2Blocked = {
+            players: [active, pAllLocked],
+            activePlayerIdx: 0,
+            phase: 'PHASE_2',
+            dice: { white1: 1, white2: 2, red: 2, yellow: 3, green: 5, blue: 6 },
+            lockedRows: { red: false, yellow: false, green: false, blue: false },
+            lockedBy: { red: null, yellow: null, green: null, blue: null },
+            activeCrossedInPhase1: false
+          };
+          const passP2 = evaluateManualPassState(stP2Blocked, active);
+          assert(passP2.highlightPass && passP2.willTakePenalty, 'Phase 2 sans coup légal ni croix P1 -> Passer mis en avant avec -5 pts');
+
+          // 5. Feuille avec au moins un coup légal -> bouton Passer discret
+          const pHasMove = createPlayerData(1, 'Chloé', 4);
+          const stOpen = {
+            players: [active, pHasMove],
+            activePlayerIdx: 0,
+            phase: 'PHASE_1',
+            dice: baseDice,
+            lockedRows: { red: false, yellow: false, green: false, blue: false },
+            lockedBy: { red: null, yellow: null, green: null, blue: null },
+            activeCrossedInPhase1: false
+          };
+          const passDiscreet = evaluateManualPassState(stOpen, pHasMove);
+          assert(passDiscreet.hasLegalMoves && !passDiscreet.highlightPass, 'coups possibles -> bouton Passer reste discret');
+        });
       } finally {
+        GameState.mode = savedMode;
         GameState.lockedRows = savedLocks;
+        GameState.lockedBy = savedLockedBy;
         GameState.players = savedPlayers;
+        GameState.activePlayerIdx = savedActiveIdx;
+        GameState.viewingPlayerIdx = savedViewingIdx;
+        GameState.phase = savedPhase;
+        GameState.dice = savedDice;
+        GameState.phase1Order = savedP1Order;
+        GameState.phase1Done = savedP1Done;
+        GameState.phase2Pick = savedP2Pick;
+        GameState.activeCrossedInPhase1 = savedActiveCrossed;
         GameState.journal = savedJournal;
+        GameState.manualDiceDraft = savedDraft;
+        GameState.manualTurnSnapshot = savedManualSnap;
+        GameState.manualRefusalMessage = savedManualRefusal;
       }
 
       const elapsedMs = Math.round(performance.now() - t0);

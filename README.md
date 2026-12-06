@@ -1,12 +1,13 @@
-# Qwixx 3D — Édition Familiale 3 Modes
+# Qwixx 3D — Édition Familiale 4 Modes
 
 Jeu de société **Qwixx** en version 3D, jouable à 2 à 5 joueurs (humains et/ou adversaires IA), en un seul fichier HTML autonome.
 
-## Les trois modes
+## Les quatre modes
 
 - **📱 1 Téléphone** — la tablette ou le téléphone circule entre les joueurs (avec 0 à 4 adversaires IA)
 - **🌐 Multi Wi-Fi** — chaque joueur sur son appareil, appairés par QR code ou code à 4 chiffres (PeerJS, connexion pair-à-pair) + ajout possible d'IA par l'hôte
 - **✈️ Hors-Ligne** — partie sans réseau par Double QR Code WebRTC P2P + ajout possible d'IA par l'hôte
+- **📝 Saisie** — pour les joueurs autour d'une table qui lancent de **vrais dés physiques** : vous saisissez les valeurs des dés (1 à 6) et l'application tient les feuilles persistantes, les scores en direct, l'ordre des tours et la priorité de verrouillage des rangées (2 à 5 humains, sans IA)
 
 ## Adversaires IA
 
@@ -25,9 +26,9 @@ Un bouton de vitesse (`🤖 1x` / `⚡ 2.5x`) permet d'accélérer le rythme des
 
 ## Auto-test intégré (`?selftest=1`)
 
-Ouvrir `index.html?selftest=1` dans un navigateur exécute la suite d'auto-tests inline (règles officielles, bornes de score, déterminisme et légalité de `chooseMove` sur les 3 niveaux, compactage SDP et décodage QR par `jsQR`, machine à états de connexion Wi-Fi, persistance/validation du profil et propagation réseau) et affiche le rapport à l'écran. En usage normal (sans `?selftest=1`), aucun test n'est exécuté.
+Ouvrir `index.html?selftest=1` dans un navigateur exécute la suite d'auto-tests inline (règles officielles, bornes de score, déterminisme et légalité de `chooseMove` sur les 3 niveaux, compactage SDP et décodage QR par `jsQR`, machine à états de connexion Wi-Fi, persistance/validation du profil et propagation, ainsi que le mode Saisie : validation des dés, ordre des tours, priorité de verrouillage, refus sans blocage et mise en avant du bouton Passer) et affiche le rapport à l'écran. En usage normal (sans `?selftest=1`), aucun test n'est exécuté.
 
-Voir [docs/IA-et-QR.md](docs/IA-et-QR.md) pour le diagnostic détaillé du QR hors-ligne et l'architecture de l'IA, et [docs/connexion-et-profil.md](docs/connexion-et-profil.md) pour la machine à états d'appairage QR Wi-Fi et le profil joueur.
+Voir [docs/IA-et-QR.md](docs/IA-et-QR.md) pour le diagnostic détaillé du QR hors-ligne et l'architecture de l'IA, [docs/connexion-et-profil.md](docs/connexion-et-profil.md) pour la machine à états d'appairage QR Wi-Fi et le profil joueur, et [docs/mode-saisie-scores.md](docs/mode-saisie-scores.md) pour le mode Saisie avec de vrais dés.
 
 ## Profil joueur & Stockage local
 
