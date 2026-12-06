@@ -4028,19 +4028,23 @@
 
       const w1 = GameState.dice.white1;
       const w2 = GameState.dice.white2;
+      const isManual = GameState.mode === 'MANUAL';
+      const canCrossFn = (p, rowKey, idx) => (
+        isManual ? canManualCrossCell(GameState, p, rowKey, idx) : canCrossCell(p, rowKey, idx)
+      );
 
       if (GameState.phase === 'PHASE_1') {
         const whiteSum = w1 + w2;
         ROW_DEFS.forEach(r => {
-          if (GameState.lockedRows[r.key]) return;
+          if (!isManual && GameState.lockedRows[r.key]) return;
           const idx = r.numbers.indexOf(whiteSum);
-          if (idx !== -1 && canCrossCell(player, r.key, idx)) {
+          if (idx !== -1 && canCrossFn(player, r.key, idx)) {
             valid.set(`${r.key}:${idx}`, { row: r.key, idx });
           }
         });
       } else if (GameState.phase === 'PHASE_2' && player.id === GameState.players[GameState.activePlayerIdx].id) {
         ROW_DEFS.forEach(r => {
-          if (GameState.lockedRows[r.key]) return;
+          if (!isManual && GameState.lockedRows[r.key]) return;
           const cVal = GameState.dice[r.key];
           const candidateSums = [];
           if (!GameState.selectedWhiteDieForP2 || GameState.selectedWhiteDieForP2 === 'white1') candidateSums.push(w1 + cVal);
@@ -4048,7 +4052,7 @@
 
           candidateSums.forEach(sum => {
             const idx = r.numbers.indexOf(sum);
-            if (idx !== -1 && canCrossCell(player, r.key, idx)) {
+            if (idx !== -1 && canCrossFn(player, r.key, idx)) {
               valid.set(`${r.key}:${idx}`, { row: r.key, idx });
             }
           });
@@ -4696,11 +4700,27 @@
       AIScheduler.schedule();
     }
 
+    function handleManualLockedCellTap(rowKey, idx) {
+      if (GameState.mode !== 'MANUAL' || !canInteractWithViewedSheet()) return;
+      const player = GameState.players[GameState.viewingPlayerIdx];
+      if (!player) return;
+      SoundEngine.init();
+      const attempt = attemptManualCross(GameState, player.id, rowKey, idx);
+      if (!attempt.ok) {
+        GameState.manualRefusalMessage = attempt.message;
+        SoundEngine.playPenalty();
+        vibrate([40, 30, 40]);
+        showToast(`⚠️ ${attempt.message}`, 2800);
+        renderAll();
+      }
+    }
+
     function handleCellTap(rowKey, idx, domElement) {
       if (!canInteractWithViewedSheet()) return;
       const player = GameState.players[GameState.viewingPlayerIdx];
       const validMap = getValidCellsForCurrentPhase(player);
       if (!validMap.has(`${rowKey}:${idx}`)) return;
+      if (GameState.mode === 'MANUAL') GameState.manualRefusalMessage = '';
 
       SoundEngine.init();
       const rowDef = ROW_DEFS.find(r => r.key === rowKey);
@@ -4858,28 +4878,61 @@
 
       const player = GameState.players[GameState.viewingPlayerIdx];
       const rec = GameState.phase1Done[player.id];
-      rec.acted = true;
 
-      if (rec.pick) {
-        const { row, idx } = rec.pick;
-        player.rows[row].push(idx);
-        player.rows[row].sort((a, b) => a - b);
-        if (idx === 10) {
-          player.locks[row] = true;
-          GameState.phase1PendingLocks.add(row);
+      if (GameState.mode === 'MANUAL') {
+        if (rec.pick) {
+          const res = attemptManualCross(GameState, player.id, rec.pick.row, rec.pick.idx);
+          if (!res.ok) {
+            GameState.manualRefusalMessage = res.message;
+            rec.pick = null;
+            GameState.lastAnimatedKey = null;
+            SoundEngine.playPenalty();
+            showToast(`⚠️ ${res.message}`, 2800);
+            renderAll();
+            return;
+          }
+          const rowDef = ROW_DEFS.find(r => r.key === rec.pick.row);
+          if (rowDef) {
+            addJournalEntry({
+              kind: 'CROSS',
+              playerId: player.id,
+              text: `coche ${rowDef.numbers[rec.pick.idx]} (${rowDef.label})${res.lockedRow ? ' 🔒 (verrouillée)' : ''}`
+            });
+          }
+          if (res.lockedRow && rowDef) {
+            triggerLockCelebration([rowDef.label]);
+          }
+          if (player.id === GameState.players[GameState.activePlayerIdx].id) {
+            GameState.activeCrossedInPhase1 = true;
+          }
+          rec.pick = null;
         }
-        const rowDef = ROW_DEFS.find(r => r.key === row);
-        if (rowDef) {
-          addJournalEntry({
-            kind: 'CROSS',
-            playerId: player.id,
-            text: `coche ${rowDef.numbers[idx]} (${rowDef.label})${idx === 10 ? ' 🔒' : ''}`
-          });
+        rec.acted = true;
+        GameState.manualRefusalMessage = '';
+      } else {
+        rec.acted = true;
+
+        if (rec.pick) {
+          const { row, idx } = rec.pick;
+          player.rows[row].push(idx);
+          player.rows[row].sort((a, b) => a - b);
+          if (idx === 10) {
+            player.locks[row] = true;
+            GameState.phase1PendingLocks.add(row);
+          }
+          const rowDef = ROW_DEFS.find(r => r.key === row);
+          if (rowDef) {
+            addJournalEntry({
+              kind: 'CROSS',
+              playerId: player.id,
+              text: `coche ${rowDef.numbers[idx]} (${rowDef.label})${idx === 10 ? ' 🔒' : ''}`
+            });
+          }
+          if (player.id === GameState.players[GameState.activePlayerIdx].id) {
+            GameState.activeCrossedInPhase1 = true;
+          }
+          rec.pick = null;
         }
-        if (player.id === GameState.players[GameState.activePlayerIdx].id) {
-          GameState.activeCrossedInPhase1 = true;
-        }
-        rec.pick = null;
       }
 
       const nextUnactedIdx = GameState.phase1Order.find(pIdx => !GameState.phase1Done[GameState.players[pIdx].id].acted);
@@ -4902,7 +4955,9 @@
           const def = ROW_DEFS.find(r => r.key === rowKey);
           if (def) lockedNames.push(def.label);
         });
-        DiceArena3D.setLockedColors(GameState.lockedRows);
+        if (GameState.mode !== 'MANUAL') {
+          DiceArena3D.setLockedColors(GameState.lockedRows);
+        }
         triggerLockCelebration(lockedNames);
         if (GameState.mode === 'MULTI_HOST') {
           NetManager.broadcastGameState({ kind: 'LOCK', lockedNames });
@@ -4919,8 +4974,11 @@
       GameState.phase2Pick = null;
       GameState.localTempPick = null;
       GameState.selectedWhiteDieForP2 = null;
+      GameState.manualRefusalMessage = '';
       GameState.lastAnimatedKey = null;
-      DiceArena3D.highlightDice('PHASE_2');
+      if (GameState.mode !== 'MANUAL') {
+        DiceArena3D.highlightDice('PHASE_2');
+      }
 
       const activeP = GameState.players[GameState.activePlayerIdx];
       const av = getPlayerAvatar(activeP);
@@ -4943,8 +5001,21 @@
         const sum1 = GameState.dice.white1 + cVal;
         const sum2 = GameState.dice.white2 + cVal;
         const targetNum = rowDef ? rowDef.numbers[pick.idx] : -1;
-        if (rowDef && (targetNum === sum1 || targetNum === sum2) && canCrossCell(activePlayer, pick.row, pick.idx)) {
+        const canCross = GameState.mode === 'MANUAL'
+          ? canManualCrossCell(GameState, activePlayer, pick.row, pick.idx)
+          : canCrossCell(activePlayer, pick.row, pick.idx);
+        if (rowDef && (targetNum === sum1 || targetNum === sum2) && canCross) {
           validPick = pick;
+        } else if (GameState.mode === 'MANUAL' && GameState.lockedRows[pick.row] && (!GameState.lockedBy || GameState.lockedBy[pick.row] !== activePlayer.id)) {
+          const attempt = attemptManualCross(GameState, activePlayer.id, pick.row, pick.idx);
+          if (!attempt.ok) {
+            GameState.manualRefusalMessage = attempt.message;
+            GameState.phase2Pick = null;
+            SoundEngine.playPenalty();
+            showToast(`⚠️ ${attempt.message}`, 2800);
+            renderAll();
+            return;
+          }
         }
       }
 
@@ -4955,7 +5026,11 @@
         if (idx === 10) {
           activePlayer.locks[row] = true;
           GameState.lockedRows[row] = true;
-          DiceArena3D.setLockedColors(GameState.lockedRows);
+          if (!GameState.lockedBy) GameState.lockedBy = { red: null, yellow: null, green: null, blue: null };
+          GameState.lockedBy[row] = activePlayer.id;
+          if (GameState.mode !== 'MANUAL') {
+            DiceArena3D.setLockedColors(GameState.lockedRows);
+          }
           const def = ROW_DEFS.find(r => r.key === row);
           newlyLockedName = def ? def.label : row;
         }
@@ -5017,13 +5092,20 @@
 
       GameState.activePlayerIdx = (GameState.activePlayerIdx + 1) % GameState.players.length;
       GameState.viewingPlayerIdx = GameState.mode === 'MULTI_HOST' ? NetManager.myPlayerId : GameState.activePlayerIdx;
-      GameState.phase = 'ROLL';
+      GameState.phase = GameState.mode === 'MANUAL' ? 'MANUAL_INPUT' : 'ROLL';
       GameState.activeCrossedInPhase1 = false;
       GameState.phase2Pick = null;
       GameState.localTempPick = null;
       GameState.selectedWhiteDieForP2 = null;
+      GameState.manualDiceDraft = createEmptyManualDiceDraft();
+      GameState.manualDiceError = '';
+      GameState.manualEditHistory = [];
+      GameState.manualTurnSnapshot = null;
+      GameState.manualRefusalMessage = '';
       GameState.lastAnimatedKey = null;
-      DiceArena3D.highlightDice('ROLL');
+      if (GameState.mode !== 'MANUAL') {
+        DiceArena3D.highlightDice('ROLL');
+      }
 
       SoundEngine.playNext();
       const nextP = GameState.players[GameState.activePlayerIdx];
@@ -5031,7 +5113,7 @@
       if (GameState.mode === 'MULTI_HOST') {
         NetManager.broadcastGameState({ kind: 'NEXT_TURN' });
       }
-      showToast(`🎲 Au tour de ${nextAv.emoji} ${formatPlayerDisplayName(nextP)} !`, 1800);
+      showToast(`${GameState.mode === 'MANUAL' ? '📝' : '🎲'} Au tour de ${nextAv.emoji} ${formatPlayerDisplayName(nextP)} !`, 1800);
       renderAll(true);
       AIScheduler.schedule();
     }
@@ -5068,7 +5150,9 @@
       GameState.phase = 'GAME_OVER';
       GameState.victoryReason = reasonText;
       addJournalEntry({ kind: 'VICTORY', playerId: null, text: `Fin de la partie : ${reasonText}` });
-      DiceArena3D.highlightDice('ROLL');
+      if (GameState.mode !== 'MANUAL') {
+        DiceArena3D.highlightDice('ROLL');
+      }
       if (GameState.mode === 'MULTI_HOST') {
         NetManager.broadcastGameState({ kind: 'VICTORY' });
       }
@@ -5479,6 +5563,7 @@
       renderHeaderAndPlayersStrip();
       renderDiceSummaryAndPhase();
       renderScorecard(animateSheet);
+      renderManualAllSheets();
       renderGameJournal();
       renderActionDock();
     }
@@ -5598,6 +5683,13 @@
           if (NetManager.isMulti()) {
             GameState.viewingPlayerIdx = idx;
             renderAll(true);
+            return;
+          }
+          if (GameState.mode === 'MANUAL') {
+            if (GameState.phase === 'MANUAL_INPUT') {
+              GameState.viewingPlayerIdx = idx;
+              renderAll(true);
+            }
             return;
           }
           if (GameState.phase === 'PHASE_1') {
@@ -5905,6 +5997,13 @@
       }
 
       document.getElementById('peek-banner').classList.toggle('hidden', !isPeekingOther);
+      const refusalBanner = document.getElementById('manual-refusal-banner');
+      const refusalTextEl = document.getElementById('manual-refusal-text');
+      if (refusalBanner && refusalTextEl) {
+        const showRefusal = GameState.mode === 'MANUAL' && Boolean(GameState.manualRefusalMessage);
+        refusalBanner.classList.toggle('hidden', !showRefusal);
+        if (showRefusal) refusalTextEl.textContent = `⚠️ ${GameState.manualRefusalMessage}`;
+      }
       const sheetAvEl = document.getElementById('sheet-avatar');
       sheetAvEl.className = `w-9 h-9 rounded-xl ${av.bg} border flex items-center justify-center text-xl leading-none shrink-0`;
       sheetAvEl.textContent = av.emoji;
@@ -5945,9 +6044,21 @@
         } else if (tempPick) {
           instr.textContent = `Super ! Validez ou touchez une autre case ${wSum}.`;
         } else if (validMap.size > 0) {
-          instr.textContent = `Cochez un ${wSum} lumineux (facultatif) ou passez.`;
+          let priorityHint = '';
+          if (GameState.mode === 'MANUAL') {
+            const multiLockRow = ROW_DEFS.find(r =>
+              getManualLockPriorityList(GameState.players, GameState.activePlayerIdx, r.key, wSum, GameState.lockedRows).length >= 2
+            );
+            if (multiLockRow) {
+              const list = getManualLockPriorityList(GameState.players, GameState.activePlayerIdx, multiLockRow.key, wSum, GameState.lockedRows);
+              priorityHint = ` • Priorité clôture ${multiLockRow.label} : ${list.map(c => c.name).join(' → ')}`;
+            }
+          }
+          instr.textContent = `Cochez un ${wSum} lumineux (facultatif) ou passez.${priorityHint}`;
         } else {
-          instr.textContent = `Aucun ${wSum} cochable — touchez Passer.`;
+          instr.textContent = GameState.mode === 'MANUAL'
+            ? `Aucun coup possible pour ${wSum} — tu passes.`
+            : `Aucun ${wSum} cochable — touchez Passer.`;
         }
       } else if (GameState.phase === 'PHASE_2') {
         if (!isViewingActive) {
@@ -5993,9 +6104,19 @@
           const animKey = `${player.id}:${r.key}:${idx}`;
           const shouldAnimateDraw = GameState.lastAnimatedKey === animKey && isTempSelected;
 
+          const isManualLockedCandidate = GameState.mode === 'MANUAL'
+            && isLockedGlobal
+            && (!GameState.lockedBy || GameState.lockedBy[r.key] !== player.id)
+            && canInteractWithViewedSheet()
+            && !isCrossedPermanent
+            && idx > rightmost
+            && ((GameState.phase === 'PHASE_1' && num === GameState.dice.white1 + GameState.dice.white2)
+              || (GameState.phase === 'PHASE_2' && player.id === activePlayer.id
+                && (num === GameState.dice.white1 + GameState.dice[r.key] || num === GameState.dice.white2 + GameState.dice[r.key])));
+
           const btn = document.createElement('button');
           btn.type = 'button';
-          btn.disabled = !isValid;
+          btn.disabled = !isValid && !isManualLockedCandidate;
 
           let cellClasses = 'relative h-9 sm:h-11 rounded-md sm:rounded-lg font-display font-bold text-xs sm:text-base flex items-center justify-center transition-all ';
           if (isTempSelected) {
@@ -6004,6 +6125,8 @@
             cellClasses += 'bg-white/95 text-slate-900/40 ';
           } else if (isValid) {
             cellClasses += 'bg-white text-slate-900 cell-valid ';
+          } else if (isManualLockedCandidate) {
+            cellClasses += 'bg-slate-950/45 text-white/45 cursor-pointer hover:bg-rose-950/50 ';
           } else if (isSkipped || isLockedGlobal) {
             cellClasses += 'bg-slate-950/35 text-white/30 ';
           } else {
@@ -6029,6 +6152,7 @@
 
           btn.innerHTML = inner;
           if (isValid) btn.addEventListener('click', () => handleCellTap(r.key, idx, btn));
+          else if (isManualLockedCandidate) btn.addEventListener('click', () => handleManualLockedCellTap(r.key, idx));
           grid.appendChild(btn);
         });
 
@@ -6049,9 +6173,13 @@
         rowEl.appendChild(grid);
 
         if (isLockedGlobal) {
+          const hasOwner = GameState.lockedBy && GameState.lockedBy[r.key] !== null && GameState.lockedBy[r.key] !== undefined;
+          const lockLabel = hasOwner
+            ? `🔒 Verrouillée par ${escapeHtml(getRowLockerName(GameState, r.key))}`
+            : '🔒 Clôturée';
           const overlay = document.createElement('div');
           overlay.className = 'row-locked-overlay absolute inset-0 rounded-xl pointer-events-none flex items-center justify-center';
-          overlay.innerHTML = `<span class="px-2.5 py-0.5 rounded-full bg-slate-950/80 border border-white/20 text-[10px] font-display font-bold text-white tracking-wider uppercase shadow">🔒 Clôturée</span>`;
+          overlay.innerHTML = `<span class="px-2.5 py-0.5 rounded-full bg-slate-950/85 border border-white/20 text-[10px] font-display font-bold text-white tracking-wide shadow">${lockLabel}</span>`;
           rowEl.appendChild(overlay);
         }
 
@@ -6070,6 +6198,118 @@
         }`;
         box.textContent = crossed ? '✕' : '';
         penContainer.appendChild(box);
+      }
+    }
+
+    function renderManualAllSheets() {
+      const container = document.getElementById('manual-all-sheets');
+      if (!container) return;
+      if (GameState.mode !== 'MANUAL' || !Array.isArray(GameState.players) || GameState.players.length === 0) {
+        container.classList.add('hidden');
+        container.innerHTML = '';
+        return;
+      }
+
+      container.classList.remove('hidden');
+      const viewingIdx = GameState.viewingPlayerIdx;
+      const activeIdx = GameState.activePlayerIdx;
+
+      container.innerHTML = `
+        <div class="bg-slate-900/75 backdrop-blur-md border border-white/10 rounded-2xl p-2.5 shadow-lg space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-display font-bold text-slate-200">📋 Feuilles de la table (en direct)</span>
+            <span class="text-[10px] font-semibold text-slate-400">${GameState.players.length} joueurs</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            ${GameState.players.map((p, idx) => {
+              const isCurrent = idx === viewingIdx;
+              const isActive = idx === activeIdx;
+              const tempPick = isCurrent ? getCurrentTempPick() : null;
+              const total = getTotalScore(p, tempPick);
+              const av = getPlayerAvatar(p);
+              const disp = formatPlayerDisplayName(p);
+              const p1Rec = GameState.phase === 'PHASE_1' ? GameState.phase1Done[p.id] : null;
+              const badgeText = isCurrent
+                ? (GameState.phase === 'MANUAL_INPUT' ? 'Saisie' : 'À jouer')
+                : isActive
+                  ? 'Actif'
+                  : p1Rec && p1Rec.acted
+                    ? '✅ Fait'
+                    : '⏳ Attente';
+              const badgeCls = isCurrent
+                ? 'bg-amber-400/25 text-amber-200 border-amber-400/50'
+                : isActive
+                  ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                  : 'bg-slate-800 text-slate-300 border-white/10';
+
+              const rowsHtml = ROW_DEFS.map(r => {
+                const crossedSet = new Set(p.rows[r.key]);
+                const rightmost = getRightmostCrossIdx(p, r.key);
+                const isLockedGlobal = GameState.lockedRows[r.key];
+                const lockerName = isLockedGlobal ? getRowLockerName(GameState, r.key) : '';
+                const playerLocked = p.locks[r.key] || (tempPick && tempPick.row === r.key && tempPick.idx === 10);
+                const rScore = getRowScore(p, r.key, tempPick);
+
+                const cellsHtml = r.numbers.map((n, cellIdx) => {
+                  const isCrossed = crossedSet.has(cellIdx);
+                  const isTemp = tempPick && tempPick.row === r.key && tempPick.idx === cellIdx;
+                  const isSkipped = !isCrossed && cellIdx < rightmost;
+                  const cls = isTemp
+                    ? 'bg-amber-300 text-slate-900 font-extrabold ring-1 ring-white'
+                    : isCrossed
+                      ? 'bg-white text-slate-900 font-extrabold'
+                      : isSkipped || isLockedGlobal
+                        ? 'bg-slate-950/45 text-white/30'
+                        : 'bg-white/80 text-slate-900/75';
+                  return `<span class="h-5 rounded text-[9px] flex items-center justify-center ${cls}">${isCrossed || isTemp ? '✕' : n}</span>`;
+                }).join('');
+
+                return `
+                  <div class="rounded-lg p-1 ${r.rowClass} space-y-0.5">
+                    <div class="grid grid-cols-12 gap-0.5 items-center">
+                      ${cellsHtml}
+                      <span class="h-5 rounded text-[9px] font-bold flex items-center justify-center ${playerLocked ? 'bg-amber-300 text-slate-900' : 'bg-black/30 text-white'}">
+                        ${playerLocked || isLockedGlobal ? '🔒' : rScore}
+                      </span>
+                    </div>
+                    ${isLockedGlobal ? `<div class="text-[9px] font-bold text-white/95 bg-slate-950/65 rounded px-1.5 py-0.2 truncate">🔒 ${escapeHtml(lockerName)}</div>` : ''}
+                  </div>
+                `;
+              }).join('');
+
+              return `
+                <div data-manual-sheet-idx="${idx}" class="manual-sheet-card rounded-xl p-2 border transition-all ${
+                  isCurrent
+                    ? 'bg-slate-800/95 border-amber-400 ring-2 ring-amber-400/35 shadow-lg'
+                    : 'bg-slate-950/65 border-white/10 opacity-90'
+                }">
+                  <div class="flex items-center justify-between gap-1.5 mb-1.5">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                      <span class="w-6 h-6 rounded-lg ${av.bg} border text-sm flex items-center justify-center shrink-0">${av.emoji}</span>
+                      <span class="font-display font-bold text-xs text-white truncate">${escapeHtml(disp)}</span>
+                      <span class="px-1.5 py-0.2 rounded text-[9px] font-bold border ${badgeCls} shrink-0">${badgeText}</span>
+                    </div>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <span class="text-[10px] font-bold text-rose-300">❌ ${p.penalties}/4</span>
+                      <span class="font-display font-bold text-sm text-amber-300">${total} pts</span>
+                    </div>
+                  </div>
+                  <div class="space-y-1">${rowsHtml}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+
+      if (GameState.phase === 'MANUAL_INPUT') {
+        container.querySelectorAll('.manual-sheet-card').forEach(card => {
+          card.style.cursor = 'pointer';
+          card.addEventListener('click', () => {
+            GameState.viewingPlayerIdx = Number(card.dataset.manualSheetIdx);
+            renderAll(true);
+          });
+        });
       }
     }
 
@@ -6195,18 +6435,34 @@
         const remainingCount = GameState.phase1Order.filter(idx => !GameState.phase1Done[GameState.players[idx].id].acted).length;
         const nextLabel = remainingCount > 1 ? 'Joueur suivant →' : 'Passer à l’Action 2 →';
 
-        dock.innerHTML = `
-          ${hasPick ? `
-            <button id="dock-btn-undo" type="button" class="btn-3d btn-slate px-4 py-3.5 rounded-2xl font-bold text-sm shrink-0">↩️ Annuler</button>
-            <button id="dock-btn-confirm-p1" type="button" class="btn-3d btn-emerald flex-1 py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg">
-              ✅ Valider & ${nextLabel}
-            </button>
-          ` : `
-            <button id="dock-btn-confirm-p1" type="button" class="btn-3d btn-slate w-full py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg">
-              ⏭️ Passer (${escapeHtml(viewingDisp)}) • ${nextLabel}
-            </button>
-          `}
-        `;
+        if (GameState.mode === 'MANUAL' && !hasPick) {
+          const passState = evaluateManualPassState(GameState, viewingPlayer);
+          dock.innerHTML = passState.highlightPass
+            ? `
+              <button id="dock-btn-confirm-p1" type="button" class="btn-3d btn-gold btn-pass-featured w-full py-3 rounded-2xl font-display font-bold flex flex-col items-center justify-center leading-tight">
+                <span class="text-base sm:text-lg">${passState.label} (${escapeHtml(viewingDisp)}) • ${nextLabel}</span>
+                <span class="text-[11px] font-semibold opacity-85">${passState.explanation}</span>
+              </button>
+            `
+            : `
+              <button id="dock-btn-confirm-p1" type="button" class="btn-3d btn-slate w-full py-3.5 rounded-2xl font-display font-bold text-sm sm:text-base opacity-90">
+                ⏭️ Passer (${escapeHtml(viewingDisp)}) • ${nextLabel}
+              </button>
+            `;
+        } else {
+          dock.innerHTML = `
+            ${hasPick ? `
+              <button id="dock-btn-undo" type="button" class="btn-3d btn-slate px-4 py-3.5 rounded-2xl font-bold text-sm shrink-0">↩️ Annuler</button>
+              <button id="dock-btn-confirm-p1" type="button" class="btn-3d btn-emerald flex-1 py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg">
+                ✅ Valider & ${nextLabel}
+              </button>
+            ` : `
+              <button id="dock-btn-confirm-p1" type="button" class="btn-3d btn-slate w-full py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg">
+                ⏭️ Passer (${escapeHtml(viewingDisp)}) • ${nextLabel}
+              </button>
+            `}
+          `;
+        }
         document.getElementById('dock-btn-confirm-p1').addEventListener('click', confirmPhase1CurrentPlayer);
         const undoBtn = document.getElementById('dock-btn-undo');
         if (undoBtn) {
@@ -6244,22 +6500,44 @@
         const hasPick = Boolean(currentPick);
         const willTakePenalty = !hasPick && !GameState.activeCrossedInPhase1;
 
-        dock.innerHTML = `
-          ${hasPick ? `
-            <button id="dock-btn-undo-p2" type="button" class="btn-3d btn-slate px-4 py-3.5 rounded-2xl font-bold text-sm shrink-0">↩️ Annuler</button>
-            <button id="dock-btn-confirm-p2" type="button" class="btn-3d btn-emerald flex-1 py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg">
-              ✅ Valider & Fin du tour →
-            </button>
-          ` : willTakePenalty ? `
-            <button id="dock-btn-confirm-p2" type="button" class="btn-3d btn-danger w-full py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg">
-              😬 Passer = Coup manqué (-5 pts)
-            </button>
-          ` : `
-            <button id="dock-btn-confirm-p2" type="button" class="btn-3d btn-emerald w-full py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg">
-              Terminer le tour →
-            </button>
-          `}
-        `;
+        if (GameState.mode === 'MANUAL' && !hasPick) {
+          const passState = evaluateManualPassState(GameState, activePlayer);
+          dock.innerHTML = passState.highlightPass
+            ? `
+              <button id="dock-btn-confirm-p2" type="button" class="btn-3d btn-gold btn-pass-featured w-full py-3 rounded-2xl font-display font-bold flex flex-col items-center justify-center leading-tight">
+                <span class="text-base sm:text-lg">${passState.label} • Fin du tour →</span>
+                <span class="text-[11px] font-semibold opacity-85">${passState.explanation}</span>
+              </button>
+            `
+            : willTakePenalty
+              ? `
+                <button id="dock-btn-confirm-p2" type="button" class="btn-3d btn-slate w-full py-3.5 rounded-2xl font-display font-bold text-sm sm:text-base opacity-90">
+                  ⏭️ Passer (coup manqué -5 pts)
+                </button>
+              `
+              : `
+                <button id="dock-btn-confirm-p2" type="button" class="btn-3d btn-slate w-full py-3.5 rounded-2xl font-display font-bold text-sm sm:text-base opacity-90">
+                  ⏭️ Passer / Terminer le tour →
+                </button>
+              `;
+        } else {
+          dock.innerHTML = `
+            ${hasPick ? `
+              <button id="dock-btn-undo-p2" type="button" class="btn-3d btn-slate px-4 py-3.5 rounded-2xl font-bold text-sm shrink-0">↩️ Annuler</button>
+              <button id="dock-btn-confirm-p2" type="button" class="btn-3d btn-emerald flex-1 py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg">
+                ✅ Valider & Fin du tour →
+              </button>
+            ` : willTakePenalty ? `
+              <button id="dock-btn-confirm-p2" type="button" class="btn-3d btn-danger w-full py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg">
+                😬 Passer = Coup manqué (-5 pts)
+              </button>
+            ` : `
+              <button id="dock-btn-confirm-p2" type="button" class="btn-3d btn-emerald w-full py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg">
+                Terminer le tour →
+              </button>
+            `}
+          `;
+        }
         document.getElementById('dock-btn-confirm-p2').addEventListener('click', confirmPhase2);
         const undoBtn = document.getElementById('dock-btn-undo-p2');
         if (undoBtn) {
