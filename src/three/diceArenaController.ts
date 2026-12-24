@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import type { DiceValues, DieKey, GamePhase, LockedRows, RowKey } from '../sim';
+import type { DiceFramePose, DiceValues, DieKey, GamePhase, LockedRows, RowKey } from '../sim';
 import { soundEngine, vibrate } from './soundEngine';
 
 interface DieEntry {
@@ -13,6 +13,8 @@ interface DieEntry {
   active: boolean;
   value: number;
   snapTargetQuat: THREE.Quaternion | null;
+  remotePos: THREE.Vector3 | null;
+  remoteQuat: THREE.Quaternion | null;
 }
 
 const FACE_NORMALS: ReadonlyArray<{ normal: THREE.Vector3; value: number }> = [
@@ -35,8 +37,13 @@ export class DiceArenaController {
   private world: CANNON.World | null = null;
   private diceList: DieEntry[] = [];
   private isRolling = false;
+  private remoteRolling = false;
   private rollStartTime = 0;
+  private lastNetEmit = 0;
+  private lastRemoteClack = 0;
   private onSettledCallback: ((results: Partial<DiceValues>) => void) | null = null;
+  private onFrameEmitCallback: ((frames: DiceFramePose[]) => void) | null = null;
+  private onFinalEmitCallback: ((poses: DiceFramePose[]) => void) | null = null;
   private camOrbit = {
     yaw: 0,
     pitch: 0.92,
@@ -165,7 +172,10 @@ export class DiceArenaController {
     this.cleanupListeners.forEach((fn) => fn());
     this.cleanupListeners = [];
     this.onSettledCallback = null;
+    this.onFrameEmitCallback = null;
+    this.onFinalEmitCallback = null;
     this.isRolling = false;
+    this.remoteRolling = false;
     this.diceList = [];
     if (this.renderer) {
       this.renderer.dispose();
@@ -228,7 +238,13 @@ export class DiceArenaController {
     });
   }
 
-  roll(onSettled: (results: Partial<DiceValues>) => void): void {
+  roll(
+    onSettled: (results: Partial<DiceValues>) => void,
+    netHooks?: {
+      onFrame?: (frames: DiceFramePose[]) => void;
+      onFinal?: (poses: DiceFramePose[]) => void;
+    },
+  ): void {
     // Fallback if WebGL was not available (e.g., happy-dom tests)
     if (!this.renderer || this.diceList.length === 0) {
       soundEngine.playRollLaunch();
@@ -250,8 +266,12 @@ export class DiceArenaController {
 
     if (this.isRolling) return;
     this.isRolling = true;
+    this.remoteRolling = false;
     this.rollStartTime = performance.now();
+    this.lastNetEmit = 0;
     this.onSettledCallback = onSettled;
+    this.onFrameEmitCallback = netHooks?.onFrame ?? null;
+    this.onFinalEmitCallback = netHooks?.onFinal ?? null;
 
     soundEngine.playRollLaunch();
     vibrate([15, 20, 15]);
@@ -259,6 +279,8 @@ export class DiceArenaController {
     const activeDice = this.diceList.filter((d) => d.active);
     activeDice.forEach((d, i) => {
       d.snapTargetQuat = null;
+      d.remotePos = null;
+      d.remoteQuat = null;
       d.ringMat.opacity = 0;
       d.body.wakeUp();
 
@@ -292,6 +314,75 @@ export class DiceArenaController {
         d.body.quaternion.w,
       );
     });
+  }
+
+  startRemoteRoll(): void {
+    this.isRolling = false;
+    this.remoteRolling = true;
+    this.rollStartTime = performance.now();
+    this.diceList.forEach((d) => {
+      d.snapTargetQuat = null;
+      d.ringMat.opacity = 0;
+    });
+    soundEngine.playRollLaunch();
+    vibrate([15, 20, 15]);
+  }
+
+  applyRemoteFrames(frames: ReadonlyArray<DiceFramePose>): void {
+    if (!this.renderer || !Array.isArray(frames)) return;
+    const now = performance.now();
+    let bounced = false;
+    frames.forEach((f) => {
+      const d = this.diceList.find((item) => item.id === f.id);
+      if (!d || !d.active) return;
+      if (!d.remotePos) d.remotePos = new THREE.Vector3();
+      if (!d.remoteQuat) d.remoteQuat = new THREE.Quaternion();
+      if (d.remotePos.y > 0.62 && f.p[1] <= 0.62) bounced = true;
+      d.remotePos.set(f.p[0], f.p[1], f.p[2]);
+      d.remoteQuat.set(f.q[0], f.q[1], f.q[2], f.q[3]);
+    });
+    if (bounced && now - this.lastRemoteClack > 70) {
+      this.lastRemoteClack = now;
+      soundEngine.playDiceClack(6 + Math.random() * 4);
+    }
+  }
+
+  finishRemoteRoll(finalPoses: ReadonlyArray<DiceFramePose>): void {
+    this.remoteRolling = false;
+    if (Array.isArray(finalPoses)) {
+      finalPoses.forEach((f) => {
+        const d = this.diceList.find((item) => item.id === f.id);
+        if (!d || !d.active) return;
+        d.remotePos = new THREE.Vector3(f.p[0], this.dieSize / 2, f.p[2]);
+        d.snapTargetQuat = new THREE.Quaternion(f.q[0], f.q[1], f.q[2], f.q[3]);
+        d.value = f.v;
+      });
+    }
+    soundEngine.playDiceSettled();
+    vibrate(16);
+  }
+
+  private captureDiceFrames(useSnapQuat = false): DiceFramePose[] {
+    return this.diceList
+      .filter((d) => d.active)
+      .map((d) => {
+        const q = useSnapQuat && d.snapTargetQuat ? d.snapTargetQuat : d.mesh.quaternion;
+        return {
+          id: d.id,
+          v: d.value,
+          p: [
+            Number(d.mesh.position.x.toFixed(3)),
+            Number(d.mesh.position.y.toFixed(3)),
+            Number(d.mesh.position.z.toFixed(3)),
+          ],
+          q: [
+            Number(q.x.toFixed(4)),
+            Number(q.y.toFixed(4)),
+            Number(q.z.toFixed(4)),
+            Number(q.w.toFixed(4)),
+          ],
+        };
+      });
   }
 
   private createRoundedDieGeometry(size: number, radius: number, segments = 6): THREE.BoxGeometry {
@@ -552,6 +643,8 @@ export class DiceArenaController {
         active: true,
         value: 1,
         snapTargetQuat: null,
+        remotePos: null,
+        remoteQuat: null,
       });
     });
 
@@ -689,8 +782,15 @@ export class DiceArenaController {
         if (linSpeed > 0.1 || angSpeed > 0.15 || d.body.position.y > this.dieSize * 0.72) {
           allSettled = false;
         }
+      } else if (this.remoteRolling) {
+        if (d.remotePos) d.mesh.position.lerp(d.remotePos, 0.45);
+        if (d.remoteQuat) d.mesh.quaternion.slerp(d.remoteQuat, 0.45);
       } else if (d.snapTargetQuat) {
         d.mesh.quaternion.slerp(d.snapTargetQuat, 0.22);
+        if (d.remotePos) {
+          d.mesh.position.x += (d.remotePos.x - d.mesh.position.x) * 0.22;
+          d.mesh.position.z += (d.remotePos.z - d.mesh.position.z) * 0.22;
+        }
         d.mesh.position.y += (this.dieSize / 2 - d.mesh.position.y) * 0.22;
       }
 
@@ -700,6 +800,11 @@ export class DiceArenaController {
         d.ring.scale.set(pulse, pulse, 1);
       }
     });
+
+    if (this.isRolling && this.onFrameEmitCallback && timestamp - this.lastNetEmit >= 33) {
+      this.lastNetEmit = timestamp;
+      this.onFrameEmitCallback(this.captureDiceFrames(false));
+    }
 
     if (this.isRolling && ((elapsed > 550 && allSettled) || elapsed > 2300)) {
       this.isRolling = false;
@@ -716,6 +821,15 @@ export class DiceArenaController {
 
       soundEngine.playDiceSettled();
       vibrate(16);
+
+      if (this.onFinalEmitCallback) {
+        const finalCb = this.onFinalEmitCallback;
+        this.onFinalEmitCallback = null;
+        this.onFrameEmitCallback = null;
+        finalCb(this.captureDiceFrames(true));
+      } else {
+        this.onFrameEmitCallback = null;
+      }
 
       if (this.onSettledCallback) {
         const cb = this.onSettledCallback;

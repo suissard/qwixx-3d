@@ -9,6 +9,12 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  NetSession,
+  type NetSessionSnapshot,
+  type PeerFactory,
+  type TimerApi,
+} from '../net';
+import {
   AI_BOT_NAMES,
   AVATAR_PRESETS,
   buildAiDecisionState,
@@ -30,6 +36,7 @@ import {
   type AiLevel,
   type AiSpeed,
   type DeviceProfile,
+  type DiceFramePose,
   type DiceValues,
   type DieKey,
   type GameState,
@@ -40,6 +47,7 @@ import {
   type StorageLike,
   type WhiteDieKey,
 } from '../sim';
+import type { DiceRemoteBridge } from '../three/DiceArena3D';
 import { fxEngine, showFloatingPopup } from '../three/fxEngine';
 import { soundEngine, vibrate } from '../three/soundEngine';
 
@@ -65,14 +73,63 @@ function buildInitialSetupFromStorage(): SetupState {
   return base;
 }
 
+function copyTextSafe(text: string): boolean {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && window.isSecureContext) {
+      void navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fallback below
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export interface ToastState {
   message: string;
   visible: boolean;
 }
 
+export interface QrScannerState {
+  open: boolean;
+  title: string;
+  onDetected: (raw: string) => void;
+  onFallbackPaste: () => void;
+  onCancel?: () => void;
+}
+
+export interface PasteModalState {
+  open: boolean;
+  title: string;
+  onSubmit: (value: string) => void;
+}
+
+export interface NetProviderOptions {
+  peerFactory?: PeerFactory | null;
+  timers?: TimerApi;
+  codeGenerator?: () => string;
+  token?: string;
+  negotiationTimeoutMs?: number;
+  connectTransitionDelayMs?: number;
+}
+
 export interface GameContextValue {
   setup: SetupState;
   state: GameState;
+  net: NetSessionSnapshot;
+  wifiCodeInput: string;
   toast: ToastState;
   soundEnabled: boolean;
   rollRequestId: number;
@@ -81,6 +138,8 @@ export interface GameContextValue {
   rulesOpen: boolean;
   profileOpen: boolean;
   confirmQuitOpen: boolean;
+  qrScanner: QrScannerState;
+  pasteModal: PasteModalState;
   storageAvailable: boolean;
   currentDeviceProfile: DeviceProfile;
 
@@ -95,10 +154,40 @@ export interface GameContextValue {
   setAiSpeed: (speed: AiSpeed) => void;
   toggleAiSpeed: () => void;
   startGame: (mode: 'LOCAL' | 'MANUAL') => void;
+  startMultiHostGame: () => void;
+
+  // Multi Wi-Fi & Offline actions
+  setWifiCodeInput: (val: string) => void;
+  cycleNetworkProfileAvatar: () => void;
+  changeNetworkProfileName: (name: string) => void;
+  commitNetworkProfileName: (name: string) => void;
+  createWifiHost: () => void;
+  joinWifiRoom: (code: string) => void;
+  startWifiQrScan: () => void;
+  cancelWifiPairing: () => void;
+  retryWifiPairing: () => void;
+  copyWifiShare: () => void;
+  getWifiShareInfo: () => { url: string; isWebUrl: boolean };
+  initOfflineHost: () => void;
+  createOfflineOffer: () => void;
+  cancelOfflinePair: () => void;
+  copyOfflineOffer: () => void;
+  scanOfflineAnswer: () => void;
+  pasteOfflineAnswer: () => void;
+  scanOfflineOfferAsGuest: () => void;
+  copyOfflineAnswer: () => void;
+  addLobbyBot: (level: AiLevel) => void;
+  removeLobbyBot: (botId: number) => void;
+  disconnectNetwork: () => void;
+  closeQrScanner: (fromUser?: boolean) => void;
+  closePasteModal: () => void;
 
   // Game actions
-  requestRoll: (fromBot?: boolean) => void;
+  requestRoll: (fromBot?: boolean, fromRemote?: boolean) => void;
   finishRoll: (results: Partial<DiceValues>) => void;
+  emitDiceFrame: (frames: DiceFramePose[]) => void;
+  emitDiceFinal: (poses: DiceFramePose[]) => void;
+  registerDiceRemoteBridge: (bridge: DiceRemoteBridge | null) => void;
   setManualDie: (dieKey: DieKey, value: number) => void;
   undoManualDie: () => void;
   clearManualDice: () => void;
@@ -109,9 +198,11 @@ export interface GameContextValue {
   undoPick: () => void;
   confirmPhase1: () => void;
   confirmPhase2: () => void;
+  skipOfflinePhase1: () => void;
   applyLockLoserAlt: (loserId: number, row: RowKey, idx: number) => void;
   toggleWhiteDieP2: (dieKey: WhiteDieKey) => void;
   selectViewingPlayer: (playerIdx: number) => void;
+  backToMySheet: () => void;
   dismissManualRefusal: () => void;
   dismissLockLoser: () => void;
   toggleJournal: () => void;
@@ -129,9 +220,29 @@ export interface GameContextValue {
 
 const GameContext = createContext<GameContextValue | null>(null);
 
-export function GameProvider({ children }: { children: ReactNode }) {
+const CLOSED_SCANNER: QrScannerState = {
+  open: false,
+  title: '📷 Scanner le QR Code',
+  onDetected: () => {},
+  onFallbackPaste: () => {},
+};
+
+const CLOSED_PASTE: PasteModalState = {
+  open: false,
+  title: '📋 Coller le code de connexion',
+  onSubmit: () => {},
+};
+
+export function GameProvider({
+  children,
+  netOptions,
+}: {
+  children: ReactNode;
+  netOptions?: NetProviderOptions;
+}) {
   const [setup, setSetup] = useState<SetupState>(buildInitialSetupFromStorage);
   const [state, dispatch] = useReducer(gameReducer, undefined, createInitialGameState);
+  const [wifiCodeInput, setWifiCodeInput] = useState('');
   const [toast, setToast] = useState<ToastState>({ message: '', visible: false });
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [rollRequestId, setRollRequestId] = useState(0);
@@ -140,10 +251,18 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [confirmQuitOpen, setConfirmQuitOpen] = useState(false);
+  const [qrScanner, setQrScanner] = useState<QrScannerState>(CLOSED_SCANNER);
+  const [pasteModal, setPasteModal] = useState<PasteModalState>(CLOSED_PASTE);
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const setupRef = useRef(setup);
+  setupRef.current = setup;
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const aiRngRef = useRef<RngFn>(createSeededRng(1));
   const aiSeedInitializedRef = useRef<number>(0);
+  const diceRemoteBridgeRef = useRef<DiceRemoteBridge | null>(null);
 
   const showToast = useCallback((message: string, duration = 2200) => {
     setToast({ message, visible: true });
@@ -153,11 +272,131 @@ export function GameProvider({ children }: { children: ReactNode }) {
     }, duration);
   }, []);
 
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+
+  const netSessionRef = useRef<NetSession | null>(null);
+  if (!netSessionRef.current) {
+    netSessionRef.current = new NetSession({
+      peerFactory: netOptions?.peerFactory,
+      timers: netOptions?.timers,
+      codeGenerator: netOptions?.codeGenerator,
+      token: netOptions?.token,
+      negotiationTimeoutMs: netOptions?.negotiationTimeoutMs,
+      connectTransitionDelayMs: netOptions?.connectTransitionDelayMs,
+      callbacks: {
+        getGameState: () => stateRef.current,
+        getWifiProfile: () => setupRef.current.wifiProfile,
+        getOfflineProfile: () => setupRef.current.offlineProfile,
+        onStateChange: (snap) => setNetSnap(snap),
+        onToast: (msg, dur) => showToastRef.current(msg, dur),
+        onSound: (name, combo) => {
+          soundEngine.init();
+          if (name === 'next') soundEngine.playNext();
+          else if (name === 'cross') soundEngine.playCross(combo ?? 1);
+          else if (name === 'undo') soundEngine.playUndo();
+        },
+        onHostRequestRoll: () => {
+          dispatch({ type: 'START_ROLL', fromRemote: true });
+          setRollRequestId((id) => id + 1);
+        },
+        onHostPhase1Confirm: (playerId, pick) => {
+          dispatch({ type: 'HOST_PROCESS_P1_CONFIRM', playerId, pick });
+        },
+        onHostPhase2Pick: (playerId, pick) => {
+          dispatch({ type: 'HOST_SET_P2_PICK', playerId, pick });
+        },
+        onHostPhase2Confirm: (playerId, pick) => {
+          dispatch({ type: 'HOST_PROCESS_P2_CONFIRM', playerId, pick });
+        },
+        onHostLockLoserAlt: (playerId, row, idx) => {
+          dispatch({ type: 'APPLY_LOCK_LOSER_ALT', loserId: playerId, row, idx });
+        },
+        onHostPeerConnectionChange: (token, connected) => {
+          dispatch({ type: 'HOST_SET_PLAYER_CONNECTED', token, connected });
+        },
+        onHostProfileUpdateInGame: (msg) => {
+          dispatch({ type: 'UPDATE_PROFILE', msg, showToastOnChange: true });
+        },
+        onGuestGameState: (payload) => {
+          if (payload.event && payload.event.kind === 'ROLL_START') {
+            diceRemoteBridgeRef.current?.startRemoteRoll();
+          }
+          dispatch({ type: 'APPLY_REMOTE_GAME_STATE', payload });
+        },
+        onGuestDiceFrame: (frames) => {
+          diceRemoteBridgeRef.current?.applyRemoteFrames(frames);
+        },
+        onGuestDiceFinal: (poses) => {
+          diceRemoteBridgeRef.current?.finishRemoteRoll(poses);
+        },
+        onGuestProfileUpdate: (msg, showToastOnChange) => {
+          dispatch({ type: 'UPDATE_PROFILE', msg, showToastOnChange });
+        },
+        onGuestDisconnected: (prevTransport) => {
+          setConfirmQuitOpen(false);
+          dispatch({ type: 'RETURN_TO_SETUP' });
+          setSetup((prev) => ({
+            ...prev,
+            tab: prevTransport === 'OFFLINE' ? 'OFFLINE' : 'WIFI',
+          }));
+        },
+      },
+    });
+  }
+
+  const [net, setNetSnap] = useState<NetSessionSnapshot>(() =>
+    netSessionRef.current!.getSnapshot(),
+  );
+
+  // Full cleanup of PeerJS, WebRTC, and timers on unmount & page unload
   useEffect(() => {
+    const session = netSessionRef.current;
+    const onUnload = () => {
+      session?.dispose();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('beforeunload', onUnload);
+    }
     return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('beforeunload', onUnload);
+      }
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      session?.dispose();
     };
   }, []);
+
+  // Auto-join from ?room=XXXX query parameter (unless ?selftest=1)
+  const autoJoinCheckedRef = useRef(false);
+  useEffect(() => {
+    if (autoJoinCheckedRef.current) return;
+    autoJoinCheckedRef.current = true;
+    try {
+      if (typeof window === 'undefined') return;
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('selftest') === '1') return;
+      const room = params.get('room');
+      if (room && /^\d{4}$/.test(room)) {
+        setSetup((prev) => ({ ...prev, tab: 'WIFI' }));
+        setWifiCodeInput(room);
+        netSessionRef.current?.joinWifiRoom(room, { source: 'qr_url' });
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }, []);
+
+  // Broadcast authoritative host transitions whenever reducer emits network events
+  useEffect(() => {
+    if (state.mode !== 'MULTI_HOST') return;
+    if (!state.lastNetEvents || state.lastNetEvents.length === 0) return;
+    const session = netSessionRef.current;
+    if (!session || session.role !== 'HOST') return;
+    for (const ev of state.lastNetEvents) {
+      session.broadcastGameState(state, ev);
+    }
+  }, [state]);
 
   // Re-initialize seeded AI RNG whenever a new game starts
   useEffect(() => {
@@ -224,21 +463,38 @@ export function GameProvider({ children }: { children: ReactNode }) {
   }, [state.lastEffects, showToast]);
 
   const requestRoll = useCallback(
-    (fromBot = false) => {
-      if (state.phase !== 'ROLL') return;
-      const activeP = state.players[state.activePlayerIdx];
+    (fromBot = false, fromRemote = false) => {
+      const cur = stateRef.current;
+      if (cur.phase !== 'ROLL') return;
+      const activeP = cur.players[cur.activePlayerIdx];
       if (!activeP) return;
-      if (!fromBot && activeP.isBot) return;
+
       soundEngine.init();
-      dispatch({ type: 'START_ROLL', fromBot });
+
+      if (cur.mode === 'MULTI_GUEST') {
+        if (activeP.id !== cur.myPlayerId) return;
+        const session = netSessionRef.current;
+        if (session) {
+          session.sendToHost({ type: 'REQUEST_ROLL', token: session.getToken() });
+        }
+        return;
+      }
+
+      if (cur.mode === 'MULTI_HOST' && !fromRemote && !fromBot) {
+        if (activeP.id !== cur.myPlayerId) return;
+      }
+      if (!fromBot && !fromRemote && activeP.isBot) return;
+
+      dispatch({ type: 'START_ROLL', fromBot, fromRemote });
       setRollRequestId((id) => id + 1);
     },
-    [state.phase, state.players, state.activePlayerIdx],
+    [],
   );
 
-  // AI turn scheduler (cleanly tied to React lifecycle)
+  // AI turn scheduler (works in LOCAL and MULTI_HOST, disabled in MULTI_GUEST and MANUAL)
   useEffect(() => {
-    if (state.screen !== 'GAME' || state.mode !== 'LOCAL') return;
+    if (state.screen !== 'GAME') return;
+    if (state.mode !== 'LOCAL' && state.mode !== 'MULTI_HOST') return;
     if (
       state.phase === 'GAME_OVER' ||
       state.phase === 'ROLLING' ||
@@ -263,33 +519,69 @@ export function GameProvider({ children }: { children: ReactNode }) {
         requestRoll(true);
       });
     } else if (state.phase === 'PHASE_1') {
-      const vp = state.players[state.viewingPlayerIdx];
-      const rec = vp ? state.phase1Done[vp.id] : undefined;
-      if (vp && vp.isBot && rec && !rec.acted && !rec.pick) {
-        schedule(680, () => {
-          const pick = chooseMove(
-            buildAiDecisionState(state, vp, 'PHASE_1'),
-            vp.botLevel,
-            aiRngRef.current,
-          );
-          if (pick) {
-            dispatch({ type: 'BOT_SELECT_PICK', pick });
-            schedule(420, () => {
-              dispatch({ type: 'CONFIRM_PHASE_1' });
-            });
-          } else {
-            dispatch({ type: 'CONFIRM_PHASE_1' });
-          }
+      if (state.mode === 'MULTI_HOST') {
+        const pendingBots = state.players.filter(
+          (p) => p.isBot && state.phase1Done[p.id] && !state.phase1Done[p.id].acted,
+        );
+        pendingBots.forEach((bot, idx) => {
+          schedule(620 + idx * 360, () => {
+            const cur = stateRef.current;
+            if (cur.phase !== 'PHASE_1') return;
+            const rec = cur.phase1Done[bot.id];
+            if (!rec || rec.acted) return;
+            const pick = chooseMove(
+              buildAiDecisionState(cur, bot, 'PHASE_1'),
+              bot.botLevel,
+              aiRngRef.current,
+            );
+            dispatch({ type: 'HOST_PROCESS_P1_CONFIRM', playerId: bot.id, pick });
+          });
         });
+      } else {
+        const vp = state.players[state.viewingPlayerIdx];
+        const rec = vp ? state.phase1Done[vp.id] : undefined;
+        if (vp && vp.isBot && rec && !rec.acted && !rec.pick) {
+          schedule(680, () => {
+            const pick = chooseMove(
+              buildAiDecisionState(state, vp, 'PHASE_1'),
+              vp.botLevel,
+              aiRngRef.current,
+            );
+            if (pick) {
+              dispatch({ type: 'BOT_SELECT_PICK', pick });
+              schedule(420, () => {
+                dispatch({ type: 'CONFIRM_PHASE_1' });
+              });
+            } else {
+              dispatch({ type: 'CONFIRM_PHASE_1' });
+            }
+          });
+        }
       }
-    } else if (state.phase === 'PHASE_2' && activeP.isBot && activeP.penalties < 4 && !state.phase2Pick) {
+    } else if (
+      state.phase === 'PHASE_2' &&
+      activeP.isBot &&
+      activeP.penalties < 4 &&
+      !state.phase2Pick
+    ) {
       schedule(700, () => {
+        const cur = stateRef.current;
+        if (cur.phase !== 'PHASE_2') return;
         const pick = chooseMove(
-          buildAiDecisionState(state, activeP, 'PHASE_2'),
+          buildAiDecisionState(cur, activeP, 'PHASE_2'),
           activeP.botLevel,
           aiRngRef.current,
         );
-        if (pick) {
+        if (cur.mode === 'MULTI_HOST') {
+          if (pick) {
+            dispatch({ type: 'HOST_SET_P2_PICK', playerId: activeP.id, pick });
+            schedule(440, () => {
+              dispatch({ type: 'HOST_PROCESS_P2_CONFIRM', playerId: activeP.id, pick });
+            });
+          } else {
+            dispatch({ type: 'HOST_PROCESS_P2_CONFIRM', playerId: activeP.id, pick: null });
+          }
+        } else if (pick) {
           dispatch({ type: 'BOT_SELECT_PICK', pick });
           schedule(440, () => {
             dispatch({ type: 'CONFIRM_PHASE_2', useOverride: true, pickOverride: pick });
@@ -303,11 +595,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     return () => {
       timers.forEach((id) => clearTimeout(id));
     };
-  }, [
-    state,
-    setup.aiSpeed,
-    requestRoll,
-  ]);
+  }, [state, setup.aiSpeed, requestRoll]);
 
   const applyDeviceProfileToSetup = useCallback(
     (profile: Partial<DeviceProfile>, persist = true): DeviceProfile => {
@@ -319,7 +607,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
       setSetup((prev) => {
         const players = prev.players.map((p, idx) =>
-          idx === 0 ? { ...p, name: clean.name, emoji: clean.emoji, avatarIdx: clean.avatarIdx } : p,
+          idx === 0
+            ? { ...p, name: clean.name, emoji: clean.emoji, avatarIdx: clean.avatarIdx }
+            : p,
         );
         return {
           ...prev,
@@ -340,24 +630,51 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const saveDeviceProfile = useCallback(
     (profile: DeviceProfile) => {
       const saved = applyDeviceProfileToSetup(profile, true);
-      if (state.screen === 'GAME' && state.players.length > 0) {
+      const cur = stateRef.current;
+      const session = netSessionRef.current;
+      const isMulti = cur.mode === 'MULTI_HOST' || cur.mode === 'MULTI_GUEST';
+
+      if (cur.screen === 'GAME' && cur.players.length > 0) {
+        const myId = isMulti ? cur.myPlayerId : 0;
         const msg = buildProfileUpdateMessage({
-          playerId: 0,
-          token: null,
+          playerId: myId,
+          token: isMulti && session ? session.getToken() : null,
           name: saved.name,
           emoji: saved.emoji,
           avatarIdx: saved.avatarIdx,
         });
         dispatch({ type: 'UPDATE_PROFILE', msg, showToastOnChange: false });
+
+        if (cur.mode === 'MULTI_HOST' && session) {
+          session.broadcast(msg);
+        } else if (cur.mode === 'MULTI_GUEST' && session) {
+          session.sendToHost(msg);
+        }
+      } else if (session && session.role === 'HOST') {
+        session.syncHostLobbyProfile(saved);
+      } else if (session && session.role === 'GUEST') {
+        session.sendToHost(
+          buildProfileUpdateMessage({
+            playerId: session.myPlayerId,
+            token: session.getToken(),
+            name: saved.name,
+            emoji: saved.emoji,
+            avatarIdx: saved.avatarIdx,
+          }),
+        );
       }
+
       setProfileOpen(false);
       soundEngine.playNext();
       showToast(`👤 Profil mis à jour : ${saved.emoji} ${saved.name}`, 1800);
     },
-    [applyDeviceProfileToSetup, state.screen, state.players.length, showToast],
+    [applyDeviceProfileToSetup, showToast],
   );
 
   const selectTab = useCallback((tab: SetupTab) => {
+    setQrScanner(CLOSED_SCANNER);
+    setPasteModal(CLOSED_PASTE);
+    netSessionRef.current?.disconnect();
     setSetup((prev) => ({ ...prev, tab }));
   }, []);
 
@@ -365,31 +682,28 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setSetup((prev) => ({ ...prev, count }));
   }, []);
 
-  const cycleSetupAvatar = useCallback(
-    (playerIdx: number) => {
-      setSetup((prev) => {
-        const target = prev.players[playerIdx];
-        if (!target) return prev;
-        const nextIdx = (target.avatarIdx + 1) % AVATAR_PRESETS.length;
-        const nextEmoji = getAvatarPreset(nextIdx).emoji;
-        const players = prev.players.map((p, idx) =>
-          idx === playerIdx ? { ...p, avatarIdx: nextIdx, emoji: nextEmoji } : p,
-        );
-        if (playerIdx === 0) {
-          const clean = { name: target.name, emoji: nextEmoji, avatarIdx: nextIdx };
-          ProfileStore.save(clean, getBrowserStorage());
-          return {
-            ...prev,
-            players,
-            wifiProfile: { ...clean },
-            offlineProfile: { ...clean },
-          };
-        }
-        return { ...prev, players };
-      });
-    },
-    [],
-  );
+  const cycleSetupAvatar = useCallback((playerIdx: number) => {
+    setSetup((prev) => {
+      const target = prev.players[playerIdx];
+      if (!target) return prev;
+      const nextIdx = (target.avatarIdx + 1) % AVATAR_PRESETS.length;
+      const nextEmoji = getAvatarPreset(nextIdx).emoji;
+      const players = prev.players.map((p, idx) =>
+        idx === playerIdx ? { ...p, avatarIdx: nextIdx, emoji: nextEmoji } : p,
+      );
+      if (playerIdx === 0) {
+        const clean = { name: target.name, emoji: nextEmoji, avatarIdx: nextIdx };
+        ProfileStore.save(clean, getBrowserStorage());
+        return {
+          ...prev,
+          players,
+          wifiProfile: { ...clean },
+          offlineProfile: { ...clean },
+        };
+      }
+      return { ...prev, players };
+    });
+  }, []);
 
   const changeSetupPlayerName = useCallback((playerIdx: number, name: string) => {
     setSetup((prev) => ({
@@ -401,17 +715,56 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const commitSetupPlayerName = useCallback(
     (playerIdx: number, name: string) => {
       if (playerIdx !== 0) return;
-      const res = validatePlayerName(name, setup.wifiProfile.name || DEFAULT_NAMES[0]);
+      const res = validatePlayerName(name, setupRef.current.wifiProfile.name || DEFAULT_NAMES[0]);
       applyDeviceProfileToSetup(
         {
           name: res.value,
-          emoji: setup.players[0].emoji || getAvatarPreset(setup.players[0].avatarIdx).emoji,
-          avatarIdx: setup.players[0].avatarIdx,
+          emoji:
+            setupRef.current.players[0].emoji ||
+            getAvatarPreset(setupRef.current.players[0].avatarIdx).emoji,
+          avatarIdx: setupRef.current.players[0].avatarIdx,
         },
         true,
       );
     },
-    [applyDeviceProfileToSetup, setup.players, setup.wifiProfile.name],
+    [applyDeviceProfileToSetup],
+  );
+
+  const cycleNetworkProfileAvatar = useCallback(() => {
+    const curProf = setupRef.current.wifiProfile;
+    const nextIdx = (curProf.avatarIdx + 1) % AVATAR_PRESETS.length;
+    applyDeviceProfileToSetup(
+      {
+        name: curProf.name,
+        emoji: getAvatarPreset(nextIdx).emoji,
+        avatarIdx: nextIdx,
+      },
+      true,
+    );
+  }, [applyDeviceProfileToSetup]);
+
+  const changeNetworkProfileName = useCallback((name: string) => {
+    setSetup((prev) => ({
+      ...prev,
+      wifiProfile: { ...prev.wifiProfile, name },
+      offlineProfile: { ...prev.offlineProfile, name },
+    }));
+  }, []);
+
+  const commitNetworkProfileName = useCallback(
+    (name: string) => {
+      const curProf = setupRef.current.wifiProfile;
+      const res = validatePlayerName(name, setupRef.current.players[0].name || DEFAULT_NAMES[0]);
+      applyDeviceProfileToSetup(
+        {
+          name: res.value,
+          emoji: getPlayerAvatar(curProf).emoji,
+          avatarIdx: curProf.avatarIdx,
+        },
+        true,
+      );
+    },
+    [applyDeviceProfileToSetup],
   );
 
   const toggleSetupBot = useCallback((playerIdx: number) => {
@@ -461,68 +814,369 @@ export function GameProvider({ children }: { children: ReactNode }) {
     });
   }, [showToast]);
 
-  const startGame = useCallback(
-    (mode: 'LOCAL' | 'MANUAL') => {
-      soundEngine.init();
-      const firstPlayerIdx = Math.floor(Math.random() * setup.count);
-      const aiSeed = Date.now() || 1;
-      dispatch({
-        type: 'START_GAME',
-        mode,
-        setupPlayers: setup.players,
-        count: setup.count,
-        firstPlayerIdx,
-        aiSeed,
-      });
-    },
-    [setup.count, setup.players],
-  );
+  const startGame = useCallback((mode: 'LOCAL' | 'MANUAL') => {
+    soundEngine.init();
+    netSessionRef.current?.disconnect();
+    const curSetup = setupRef.current;
+    const firstPlayerIdx = Math.floor(Math.random() * curSetup.count);
+    const aiSeed = Date.now() || 1;
+    dispatch({
+      type: 'START_GAME',
+      mode,
+      setupPlayers: curSetup.players,
+      count: curSetup.count,
+      firstPlayerIdx,
+      aiSeed,
+    });
+  }, []);
+
+  const startMultiHostGame = useCallback(() => {
+    const session = netSessionRef.current;
+    if (!session || session.role !== 'HOST') return;
+    const specs = session.getLobbySpecs();
+    if (specs.length < 2) return;
+    soundEngine.init();
+    const firstPlayerIdx = Math.floor(Math.random() * specs.length);
+    const aiSeed = Date.now() || 1;
+    dispatch({
+      type: 'START_MULTI_HOST_GAME',
+      lobbyPeers: specs,
+      firstPlayerIdx,
+      aiSeed,
+    });
+  }, []);
+
+  const openPasteModal = useCallback((title: string, onSubmit: (val: string) => void) => {
+    setPasteModal({ open: true, title, onSubmit });
+  }, []);
+
+  const closePasteModal = useCallback(() => {
+    setPasteModal(CLOSED_PASTE);
+  }, []);
+
+  const closeQrScanner = useCallback((fromUser = false) => {
+    setQrScanner((prev) => {
+      if (fromUser && prev.onCancel) {
+        prev.onCancel();
+      }
+      return CLOSED_SCANNER;
+    });
+  }, []);
+
+  const openWifiQrScanner = useCallback(() => {
+    setQrScanner({
+      open: true,
+      title: '📷 Scanner le QR Wi-Fi',
+      onDetected: (raw) => {
+        setQrScanner(CLOSED_SCANNER);
+        netSessionRef.current?.handleWifiQrPayload(raw, 'qr');
+      },
+      onFallbackPaste: () => {
+        setQrScanner(CLOSED_SCANNER);
+        openPasteModal('📋 Coller le lien ou code de salle', (txt) => {
+          netSessionRef.current?.handleWifiQrPayload(txt, 'code');
+        });
+      },
+      onCancel: () => {
+        netSessionRef.current?.cancelWifiQrScan();
+      },
+    });
+  }, [openPasteModal]);
+
+  const createWifiHost = useCallback(() => {
+    soundEngine.init();
+    netSessionRef.current?.createWifiHost();
+  }, []);
+
+  const joinWifiRoom = useCallback((code: string) => {
+    soundEngine.init();
+    netSessionRef.current?.joinWifiRoom(code, { source: 'code' });
+  }, []);
+
+  const startWifiQrScan = useCallback(() => {
+    soundEngine.init();
+    netSessionRef.current?.beginWifiQrScan();
+    openWifiQrScanner();
+  }, [openWifiQrScanner]);
+
+  const cancelWifiPairing = useCallback(() => {
+    setQrScanner(CLOSED_SCANNER);
+    netSessionRef.current?.cancelWifiPairing();
+  }, []);
+
+  const retryWifiPairing = useCallback(() => {
+    soundEngine.init();
+    netSessionRef.current?.retryWifiPairing();
+    openWifiQrScanner();
+  }, [openWifiQrScanner]);
+
+  const getWifiShareInfo = useCallback(() => {
+    const session = netSessionRef.current;
+    return session ? session.getShareUrl(session.roomCode) : { url: '', isWebUrl: false };
+  }, []);
+
+  const copyWifiShare = useCallback(() => {
+    const session = netSessionRef.current;
+    if (!session) return;
+    const share = session.getShareUrl(session.roomCode);
+    const text = share.isWebUrl ? share.url : session.roomCode;
+    const ok = copyTextSafe(text);
+    showToast(
+      ok
+        ? share.isWebUrl
+          ? '📋 Lien copié !'
+          : `📋 Code ${session.roomCode} copié !`
+        : `Code : ${session.roomCode}`,
+      1800,
+    );
+  }, [showToast]);
+
+  const initOfflineHost = useCallback(() => {
+    soundEngine.init();
+    netSessionRef.current?.initOfflineHost();
+  }, []);
+
+  const createOfflineOffer = useCallback(() => {
+    soundEngine.init();
+    void netSessionRef.current?.createOfflineOfferForGuest();
+  }, []);
+
+  const cancelOfflinePair = useCallback(() => {
+    netSessionRef.current?.cleanupPendingOfflinePc();
+  }, []);
+
+  const copyOfflineOffer = useCallback(() => {
+    const snap = netSessionRef.current?.getSnapshot();
+    const ok = copyTextSafe(snap?.currentOfferStr || '');
+    showToast(ok ? '📋 Offre copiée ! Envoyez-la à l’invité.' : 'Copie impossible', 1800);
+  }, [showToast]);
+
+  const scanOfflineAnswer = useCallback(() => {
+    setQrScanner({
+      open: true,
+      title: "📷 Scanner la Réponse de l'invité",
+      onDetected: (data) => {
+        setQrScanner(CLOSED_SCANNER);
+        void netSessionRef.current?.applyOfflineAnswerFromGuest(data);
+      },
+      onFallbackPaste: () => {
+        setQrScanner(CLOSED_SCANNER);
+        openPasteModal("📋 Coller le code Réponse de l'invité", (txt) => {
+          void netSessionRef.current?.applyOfflineAnswerFromGuest(txt);
+        });
+      },
+    });
+  }, [openPasteModal]);
+
+  const pasteOfflineAnswer = useCallback(() => {
+    openPasteModal("📋 Coller le code Réponse de l'invité", (txt) => {
+      void netSessionRef.current?.applyOfflineAnswerFromGuest(txt);
+    });
+  }, [openPasteModal]);
+
+  const scanOfflineOfferAsGuest = useCallback(() => {
+    soundEngine.init();
+    setQrScanner({
+      open: true,
+      title: "📷 Scanner l'Offre de l'hôte",
+      onDetected: (data) => {
+        setQrScanner(CLOSED_SCANNER);
+        void netSessionRef.current?.processOfflineOfferAsGuest(data);
+      },
+      onFallbackPaste: () => {
+        setQrScanner(CLOSED_SCANNER);
+        openPasteModal("📋 Coller le code Offre de l'hôte", (txt) => {
+          void netSessionRef.current?.processOfflineOfferAsGuest(txt);
+        });
+      },
+    });
+  }, [openPasteModal]);
+
+  const copyOfflineAnswer = useCallback(() => {
+    const snap = netSessionRef.current?.getSnapshot();
+    const ok = copyTextSafe(snap?.currentAnswerStr || '');
+    showToast(ok ? '📋 Réponse copiée ! Envoyez-la à l’hôte.' : 'Copie impossible', 1800);
+  }, [showToast]);
+
+  const addLobbyBot = useCallback((level: AiLevel) => {
+    soundEngine.init();
+    netSessionRef.current?.addBotToLobby(level);
+  }, []);
+
+  const removeLobbyBot = useCallback((botId: number) => {
+    netSessionRef.current?.removeBotFromLobby(botId);
+  }, []);
+
+  const disconnectNetwork = useCallback(() => {
+    setQrScanner(CLOSED_SCANNER);
+    setPasteModal(CLOSED_PASTE);
+    netSessionRef.current?.disconnect();
+  }, []);
 
   const finishRoll = useCallback((results: Partial<DiceValues>) => {
     dispatch({ type: 'FINISH_ROLL', dice: results });
   }, []);
 
-  const tapCell = useCallback(
-    (row: RowKey, idx: number, el?: HTMLButtonElement) => {
-      soundEngine.init();
-      const player = state.players[state.viewingPlayerIdx];
-      if (player && el) {
-        const isToggleOff =
-          (state.phase === 'PHASE_1' &&
-            state.phase1Done[player.id]?.pick?.row === row &&
-            state.phase1Done[player.id]?.pick?.idx === idx) ||
-          (state.phase === 'PHASE_2' &&
-            state.phase2Pick?.row === row &&
-            state.phase2Pick?.idx === idx);
+  const emitDiceFrame = useCallback((frames: DiceFramePose[]) => {
+    if (stateRef.current.mode === 'MULTI_HOST') {
+      netSessionRef.current?.broadcastDiceFrame(frames);
+    }
+  }, []);
 
-        if (!isToggleOff) {
-          const rowDef = ROW_DEFS.find((r) => r.key === row);
-          const rect = el.getBoundingClientRect();
-          const cx = rect.left + rect.width / 2;
-          const cy = rect.top + rect.height / 2;
-          const prevScore = getRowScore(player, row, null);
-          const delta = getRowScore(player, row, { row, idx }) - prevScore;
-          if (rowDef) {
-            fxEngine.burst(
-              cx,
-              cy,
-              [rowDef.hex, '#ffffff', '#fde047'],
-              idx === 10 ? 45 : 24,
-              idx === 10 ? 10 : 7,
-            );
-          }
-          showFloatingPopup(
-            cx,
-            cy - 8,
-            idx === 10 ? `🔒 +${delta} pts !` : `+${delta} pts !`,
-            idx === 10 ? '#fde047' : '#ffffff',
-          );
-        }
+  const emitDiceFinal = useCallback((poses: DiceFramePose[]) => {
+    if (stateRef.current.mode === 'MULTI_HOST') {
+      netSessionRef.current?.broadcastDiceFinal(poses);
+    }
+  }, []);
+
+  const registerDiceRemoteBridge = useCallback((bridge: DiceRemoteBridge | null) => {
+    diceRemoteBridgeRef.current = bridge;
+  }, []);
+
+  const tapCell = useCallback((row: RowKey, idx: number, el?: HTMLButtonElement) => {
+    soundEngine.init();
+    const cur = stateRef.current;
+    const player = cur.players[cur.viewingPlayerIdx];
+    const isMulti = cur.mode === 'MULTI_HOST' || cur.mode === 'MULTI_GUEST';
+
+    const isToggleOff = isMulti
+      ? cur.localTempPick?.row === row && cur.localTempPick?.idx === idx
+      : (cur.phase === 'PHASE_1' &&
+          cur.phase1Done[player?.id ?? -1]?.pick?.row === row &&
+          cur.phase1Done[player?.id ?? -1]?.pick?.idx === idx) ||
+        (cur.phase === 'PHASE_2' && cur.phase2Pick?.row === row && cur.phase2Pick?.idx === idx);
+
+    if (player && el && !isToggleOff) {
+      const rowDef = ROW_DEFS.find((r) => r.key === row);
+      const rect = el.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const prevScore = getRowScore(player, row, null);
+      const delta = getRowScore(player, row, { row, idx }) - prevScore;
+      if (rowDef) {
+        fxEngine.burst(
+          cx,
+          cy,
+          [rowDef.hex, '#ffffff', '#fde047'],
+          idx === 10 ? 45 : 24,
+          idx === 10 ? 10 : 7,
+        );
       }
-      dispatch({ type: 'TAP_CELL', row, idx });
-    },
-    [state.players, state.viewingPlayerIdx, state.phase, state.phase1Done, state.phase2Pick],
-  );
+      showFloatingPopup(
+        cx,
+        cy - 8,
+        idx === 10 ? `🔒 +${delta} pts !` : `+${delta} pts !`,
+        idx === 10 ? '#fde047' : '#ffffff',
+      );
+    }
+
+    dispatch({ type: 'TAP_CELL', row, idx });
+
+    if (cur.mode === 'MULTI_GUEST' && cur.phase === 'PHASE_2') {
+      const session = netSessionRef.current;
+      if (session) {
+        session.sendToHost({
+          type: 'P2_PICK',
+          token: session.getToken(),
+          pick: isToggleOff ? null : { row, idx },
+        });
+      }
+    }
+  }, []);
+
+  const undoPick = useCallback(() => {
+    const cur = stateRef.current;
+    dispatch({ type: 'UNDO_PICK' });
+    if (cur.mode === 'MULTI_GUEST' && cur.phase === 'PHASE_2') {
+      const session = netSessionRef.current;
+      if (session) {
+        session.sendToHost({ type: 'P2_PICK', token: session.getToken(), pick: null });
+      }
+    }
+  }, []);
+
+  const confirmPhase1 = useCallback(() => {
+    const cur = stateRef.current;
+    if (cur.mode === 'MULTI_GUEST') {
+      const session = netSessionRef.current;
+      if (session) {
+        session.sendToHost({
+          type: 'P1_CONFIRM',
+          token: session.getToken(),
+          pick: cur.localTempPick,
+        });
+      }
+      dispatch({ type: 'MULTI_MARK_LOCAL_P1_ACTED' });
+      return;
+    }
+    if (cur.mode === 'MULTI_HOST') {
+      dispatch({
+        type: 'HOST_PROCESS_P1_CONFIRM',
+        playerId: cur.myPlayerId,
+        pick: cur.localTempPick,
+      });
+      return;
+    }
+    dispatch({ type: 'CONFIRM_PHASE_1' });
+  }, []);
+
+  const confirmPhase2 = useCallback(() => {
+    const cur = stateRef.current;
+    if (cur.mode === 'MULTI_GUEST') {
+      const activeP = cur.players[cur.activePlayerIdx];
+      if (!activeP || activeP.id !== cur.myPlayerId) return;
+      const session = netSessionRef.current;
+      if (session) {
+        session.sendToHost({
+          type: 'P2_CONFIRM',
+          token: session.getToken(),
+          pick: cur.localTempPick,
+        });
+      }
+      dispatch({ type: 'MULTI_CLEAR_LOCAL_TEMP_PICK' });
+      return;
+    }
+    if (cur.mode === 'MULTI_HOST') {
+      const activeP = cur.players[cur.activePlayerIdx];
+      if (!activeP || activeP.id !== cur.myPlayerId) return;
+      dispatch({
+        type: 'HOST_PROCESS_P2_CONFIRM',
+        playerId: cur.myPlayerId,
+        pick: cur.localTempPick,
+      });
+      return;
+    }
+    dispatch({ type: 'CONFIRM_PHASE_2' });
+  }, []);
+
+  const skipOfflinePhase1 = useCallback(() => {
+    dispatch({ type: 'HOST_SKIP_OFFLINE_P1' });
+  }, []);
+
+  const applyLockLoserAlt = useCallback((loserId: number, row: RowKey, idx: number) => {
+    const cur = stateRef.current;
+    if (cur.mode === 'MULTI_GUEST') {
+      if (loserId !== cur.myPlayerId) return;
+      const session = netSessionRef.current;
+      if (session) {
+        session.sendToHost({ type: 'LOCK_LOSER_ALT', token: session.getToken(), row, idx });
+      }
+      return;
+    }
+    dispatch({ type: 'APPLY_LOCK_LOSER_ALT', loserId, row, idx });
+  }, []);
+
+  const backToMySheet = useCallback(() => {
+    dispatch({ type: 'SELECT_VIEWING_PLAYER', playerIdx: stateRef.current.myPlayerId });
+  }, []);
+
+  const returnToSetup = useCallback(() => {
+    setConfirmQuitOpen(false);
+    setQrScanner(CLOSED_SCANNER);
+    setPasteModal(CLOSED_PASTE);
+    netSessionRef.current?.disconnect();
+    dispatch({ type: 'RETURN_TO_SETUP' });
+  }, []);
 
   const toggleSound = useCallback(() => {
     setSoundEnabled((prev) => {
@@ -540,7 +1194,9 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
   const currentDeviceProfile: DeviceProfile = (() => {
     if (state.screen === 'GAME' && state.players.length > 0) {
-      const p = state.players.find((pl) => pl.id === 0) || state.players[0];
+      const isMulti = state.mode === 'MULTI_HOST' || state.mode === 'MULTI_GUEST';
+      const myId = isMulti ? state.myPlayerId : 0;
+      const p = state.players.find((pl) => pl.id === myId) || state.players[0];
       if (p) {
         return {
           name: p.name,
@@ -559,6 +1215,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
   const value: GameContextValue = {
     setup,
     state,
+    net,
+    wifiCodeInput,
     toast,
     soundEnabled,
     rollRequestId,
@@ -567,6 +1225,8 @@ export function GameProvider({ children }: { children: ReactNode }) {
     rulesOpen,
     profileOpen,
     confirmQuitOpen,
+    qrScanner,
+    pasteModal,
     storageAvailable: getBrowserStorage() !== null,
     currentDeviceProfile,
 
@@ -580,9 +1240,38 @@ export function GameProvider({ children }: { children: ReactNode }) {
     setAiSpeed,
     toggleAiSpeed,
     startGame,
+    startMultiHostGame,
+
+    setWifiCodeInput,
+    cycleNetworkProfileAvatar,
+    changeNetworkProfileName,
+    commitNetworkProfileName,
+    createWifiHost,
+    joinWifiRoom,
+    startWifiQrScan,
+    cancelWifiPairing,
+    retryWifiPairing,
+    copyWifiShare,
+    getWifiShareInfo,
+    initOfflineHost,
+    createOfflineOffer,
+    cancelOfflinePair,
+    copyOfflineOffer,
+    scanOfflineAnswer,
+    pasteOfflineAnswer,
+    scanOfflineOfferAsGuest,
+    copyOfflineAnswer,
+    addLobbyBot,
+    removeLobbyBot,
+    disconnectNetwork,
+    closeQrScanner,
+    closePasteModal,
 
     requestRoll,
     finishRoll,
+    emitDiceFrame,
+    emitDiceFinal,
+    registerDiceRemoteBridge,
     setManualDie: (dieKey, value) => dispatch({ type: 'SET_MANUAL_DIE', dieKey, value }),
     undoManualDie: () => dispatch({ type: 'UNDO_MANUAL_DIE' }),
     clearManualDice: () => dispatch({ type: 'CLEAR_MANUAL_DICE' }),
@@ -590,21 +1279,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
     correctManualDice: () => dispatch({ type: 'CORRECT_MANUAL_DICE' }),
     tapCell,
     tapManualLockedCell: (row, idx) => dispatch({ type: 'TAP_MANUAL_LOCKED_CELL', row, idx }),
-    undoPick: () => dispatch({ type: 'UNDO_PICK' }),
-    confirmPhase1: () => dispatch({ type: 'CONFIRM_PHASE_1' }),
-    confirmPhase2: () => dispatch({ type: 'CONFIRM_PHASE_2' }),
-    applyLockLoserAlt: (loserId, row, idx) =>
-      dispatch({ type: 'APPLY_LOCK_LOSER_ALT', loserId, row, idx }),
+    undoPick,
+    confirmPhase1,
+    confirmPhase2,
+    skipOfflinePhase1,
+    applyLockLoserAlt,
     toggleWhiteDieP2: (dieKey) => dispatch({ type: 'SELECT_WHITE_DIE_P2', dieKey }),
     selectViewingPlayer: (playerIdx) => dispatch({ type: 'SELECT_VIEWING_PLAYER', playerIdx }),
+    backToMySheet,
     dismissManualRefusal: () => dispatch({ type: 'DISMISS_MANUAL_REFUSAL' }),
     dismissLockLoser: () => dispatch({ type: 'DISMISS_LOCK_LOSER' }),
     toggleJournal: () => dispatch({ type: 'TOGGLE_JOURNAL' }),
     openVictoryModal: () => dispatch({ type: 'SET_VICTORY_MODAL_OPEN', open: true }),
-    returnToSetup: () => {
-      setConfirmQuitOpen(false);
-      dispatch({ type: 'RETURN_TO_SETUP' });
-    },
+    returnToSetup,
 
     toggleSound,
     setRulesOpen,

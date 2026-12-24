@@ -1,3 +1,4 @@
+import type { NetTransport } from '../net';
 import type { AiSpeed } from '../sim';
 
 export interface GameHeaderProps {
@@ -6,6 +7,10 @@ export interface GameHeaderProps {
   hasBot: boolean;
   aiSpeed: AiSpeed;
   soundEnabled: boolean;
+  isMulti?: boolean;
+  isMultiGuest?: boolean;
+  netTransport?: NetTransport;
+  roomCode?: string;
   onToggleAiSpeed: () => void;
   onOpenProfile: () => void;
   onToggleSound: () => void;
@@ -19,6 +24,10 @@ export function GameHeader({
   hasBot,
   aiSpeed,
   soundEnabled,
+  isMulti = false,
+  isMultiGuest = false,
+  netTransport = 'NONE',
+  roomCode = '',
   onToggleAiSpeed,
   onOpenProfile,
   onToggleSound,
@@ -41,10 +50,18 @@ export function GameHeader({
         >
           {lockedCount > 0 ? '🔒' : '🔓'} {lockedCount}/2 clôture{lockedCount > 1 ? 's' : ''}
         </span>
+        {isMulti && (
+          <span
+            id="net-mode-badge"
+            className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center gap-1"
+          >
+            {netTransport === 'OFFLINE' ? '✈️ P2P Hors-Ligne' : `🌐 ${roomCode}`}
+          </span>
+        )}
       </div>
 
       <div className="flex items-center gap-1.5">
-        {hasBot && (
+        {hasBot && !isMultiGuest && (
           <button
             id="btn-toggle-ai-speed"
             type="button"

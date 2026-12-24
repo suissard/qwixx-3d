@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import {
   ROW_DEFS,
+  type DiceFramePose,
   type DiceValues,
   type GamePhase,
   type LockedRows,
@@ -8,18 +9,28 @@ import {
 } from '../sim';
 import { DiceArenaController } from './diceArenaController';
 
+export interface DiceRemoteBridge {
+  startRemoteRoll: () => void;
+  applyRemoteFrames: (frames: ReadonlyArray<DiceFramePose>) => void;
+  finishRemoteRoll: (poses: ReadonlyArray<DiceFramePose>) => void;
+}
+
 export interface DiceArena3DProps {
   phase: GamePhase;
   lockedRows: LockedRows;
   dice: DiceValues;
   activePlayerName: string;
   canRollByTap: boolean;
+  isMulti?: boolean;
   rollRequestId: number;
   selectedWhiteDieForP2: WhiteDieKey | null;
   canFilterP2: boolean;
   onRequestRoll: () => void;
   onRollSettled: (results: Partial<DiceValues>) => void;
   onToggleWhiteDie: (dieKey: WhiteDieKey) => void;
+  onEmitDiceFrame?: (frames: DiceFramePose[]) => void;
+  onEmitDiceFinal?: (poses: DiceFramePose[]) => void;
+  onRegisterRemoteBridge?: (bridge: DiceRemoteBridge | null) => void;
 }
 
 export function DiceArena3D({
@@ -28,18 +39,28 @@ export function DiceArena3D({
   dice,
   activePlayerName,
   canRollByTap,
+  isMulti = false,
   rollRequestId,
   selectedWhiteDieForP2,
   canFilterP2,
   onRequestRoll,
   onRollSettled,
   onToggleWhiteDie,
+  onEmitDiceFrame,
+  onEmitDiceFinal,
+  onRegisterRemoteBridge,
 }: DiceArena3DProps) {
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const controllerRef = useRef<DiceArenaController | null>(null);
   const settledCallbackRef = useRef(onRollSettled);
   settledCallbackRef.current = onRollSettled;
+  const emitFrameRef = useRef(onEmitDiceFrame);
+  emitFrameRef.current = onEmitDiceFrame;
+  const emitFinalRef = useRef(onEmitDiceFinal);
+  emitFinalRef.current = onEmitDiceFinal;
+  const registerBridgeRef = useRef(onRegisterRemoteBridge);
+  registerBridgeRef.current = onRegisterRemoteBridge;
   const lastRollIdRef = useRef(0);
 
   // Mount Three.js + Cannon-es scene once
@@ -52,7 +73,14 @@ export function DiceArena3D({
     controllerRef.current = ctrl;
     ctrl.mount(canvas, wrapper);
 
+    registerBridgeRef.current?.({
+      startRemoteRoll: () => ctrl.startRemoteRoll(),
+      applyRemoteFrames: (frames) => ctrl.applyRemoteFrames(frames),
+      finishRemoteRoll: (poses) => ctrl.finishRemoteRoll(poses),
+    });
+
     return () => {
+      registerBridgeRef.current?.(null);
       ctrl.dispose();
       controllerRef.current = null;
     };
@@ -72,17 +100,28 @@ export function DiceArena3D({
   useEffect(() => {
     if (rollRequestId > 0 && rollRequestId !== lastRollIdRef.current) {
       lastRollIdRef.current = rollRequestId;
-      controllerRef.current?.roll((results) => {
-        settledCallbackRef.current(results);
-      });
+      controllerRef.current?.roll(
+        (results) => {
+          settledCallbackRef.current(results);
+        },
+        {
+          onFrame: (frames) => emitFrameRef.current?.(frames),
+          onFinal: (poses) => emitFinalRef.current?.(poses),
+        },
+      );
     }
   }, [rollRequestId]);
 
   let phasePillText = 'Partie terminée';
   if (phase === 'ROLL') phasePillText = `Tour de ${activePlayerName} • À lancer`;
   else if (phase === 'ROLLING') phasePillText = 'Les dés roulent...';
-  else if (phase === 'PHASE_1') phasePillText = 'Action 1 • Dés blancs (Tous)';
-  else if (phase === 'PHASE_2') phasePillText = `Action 2 • ${activePlayerName} (Blanc + Couleur)`;
+  else if (phase === 'PHASE_1') {
+    phasePillText = isMulti
+      ? 'Action 1 • Dés blancs (Simultané)'
+      : 'Action 1 • Dés blancs (Tous)';
+  } else if (phase === 'PHASE_2') {
+    phasePillText = `Action 2 • ${activePlayerName} (Blanc + Couleur)`;
+  }
 
   const isRollOrRolling = phase === 'ROLL' || phase === 'ROLLING';
   const isP1 = phase === 'PHASE_1';

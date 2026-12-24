@@ -10,6 +10,7 @@ export interface VictoryModalProps {
   open: boolean;
   reasonText: string;
   players: ReadonlyArray<PlayerData>;
+  isMultiGuest?: boolean;
   onReplaySame: () => void;
   onReturnSetup: () => void;
 }
@@ -18,6 +19,7 @@ export function VictoryModal({
   open,
   reasonText,
   players,
+  isMultiGuest = false,
   onReplaySame,
   onReturnSetup,
 }: VictoryModalProps) {
@@ -115,22 +117,40 @@ export function VictoryModal({
         </div>
 
         <div id="victory-actions" className="grid grid-cols-2 gap-2.5">
-          <button
-            id="btn-play-again-same"
-            type="button"
-            onClick={onReplaySame}
-            className="btn-3d btn-gold py-3.5 rounded-2xl font-display font-bold text-base"
-          >
-            🎲 Rejouer
-          </button>
-          <button
-            id="btn-play-again-setup"
-            type="button"
-            onClick={onReturnSetup}
-            className="btn-3d btn-slate py-3.5 rounded-2xl font-display font-bold text-base"
-          >
-            👥 Accueil
-          </button>
+          {isMultiGuest ? (
+            <>
+              <div className="col-span-2 text-center text-xs text-slate-300 py-2 bg-slate-800/70 rounded-xl border border-white/10">
+                ⏳ En attente que l&apos;hôte relance une partie...
+              </div>
+              <button
+                id="btn-play-again-setup"
+                type="button"
+                onClick={onReturnSetup}
+                className="col-span-2 btn-3d btn-slate py-3 rounded-2xl font-display font-bold text-base"
+              >
+                🚪 Quitter la partie
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                id="btn-play-again-same"
+                type="button"
+                onClick={onReplaySame}
+                className="btn-3d btn-gold py-3.5 rounded-2xl font-display font-bold text-base"
+              >
+                🎲 Rejouer
+              </button>
+              <button
+                id="btn-play-again-setup"
+                type="button"
+                onClick={onReturnSetup}
+                className="btn-3d btn-slate py-3.5 rounded-2xl font-display font-bold text-base"
+              >
+                👥 Accueil
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

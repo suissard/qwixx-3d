@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import {
   AI_BOT_NAMES,
   AI_LEVELS,
@@ -23,6 +24,8 @@ export interface SetupScreenProps {
   onStartManual: () => void;
   onOpenProfile: () => void;
   onOpenRules: () => void;
+  wifiPanel?: ReactNode;
+  offlinePanel?: ReactNode;
 }
 
 const TABS: ReadonlyArray<{
@@ -52,6 +55,8 @@ export function SetupScreen({
   onStartManual,
   onOpenProfile,
   onOpenRules,
+  wifiPanel,
+  offlinePanel,
 }: SetupScreenProps) {
   const myProfAv = getPlayerAvatar(setup.wifiProfile);
   const countActiveClass = setup.tab === 'MANUAL' ? 'btn-emerald' : 'btn-gold';
@@ -265,52 +270,11 @@ export function SetupScreen({
           </div>
         )}
 
-        {/* MODE 2 : MULTI WI-FI (Phase C) */}
-        {setup.tab === 'WIFI' && (
-          <div id="setup-wifi-panel" className="space-y-3.5 mb-3">
-            <div className="px-4 py-4 rounded-2xl bg-sky-500/15 border border-sky-400/35 text-center space-y-2">
-              <div className="text-3xl">🌐</div>
-              <div className="font-display font-bold text-base text-sky-200">
-                Multi Wi-Fi — Multijoueur en cours de portage
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Le mode multijoueur PeerJS (code à 4 chiffres et QR Wi-Fi) sera porté dans la phase
-                suivante. En attendant, jouez en local sur <strong>1 Téléphone</strong> (avec ou
-                sans IA) ou en mode <strong>Saisie</strong>.
-              </p>
-              <button
-                type="button"
-                onClick={() => onSelectTab('LOCAL')}
-                className="btn-3d btn-gold mt-1 px-4 py-2 rounded-xl font-display font-bold text-sm"
-              >
-                📱 Jouer en mode 1 Téléphone
-              </button>
-            </div>
-          </div>
-        )}
+        {/* MODE 2 : MULTI WI-FI (PEERJS • CODE 4 CHIFFRES + QR) */}
+        {setup.tab === 'WIFI' && wifiPanel}
 
-        {/* MODE 3 : HORS-LIGNE (Phase C) */}
-        {setup.tab === 'OFFLINE' && (
-          <div id="setup-offline-panel" className="space-y-3.5 mb-3">
-            <div className="px-4 py-4 rounded-2xl bg-violet-500/15 border border-violet-400/35 text-center space-y-2">
-              <div className="text-3xl">✈️</div>
-              <div className="font-display font-bold text-base text-violet-200">
-                Hors-Ligne (Double QR) — Multijoueur en cours de portage
-              </div>
-              <p className="text-xs text-slate-300 leading-relaxed">
-                Le mode pair-à-pair hors-ligne par Double QR Code sera porté dans la phase suivante.
-                La couche de signalisation SDP/QR est déjà vérifiée par les tests unitaires.
-              </p>
-              <button
-                type="button"
-                onClick={() => onSelectTab('LOCAL')}
-                className="btn-3d btn-gold mt-1 px-4 py-2 rounded-xl font-display font-bold text-sm"
-              >
-                📱 Jouer en mode 1 Téléphone
-              </button>
-            </div>
-          </div>
-        )}
+        {/* MODE 3 : MULTI HORS-LIGNE (SANS INTERNET • DOUBLE QR P2P) */}
+        {setup.tab === 'OFFLINE' && offlinePanel}
 
         {/* MODE 4 : SAISIE DE SCORES */}
         {setup.tab === 'MANUAL' && (
