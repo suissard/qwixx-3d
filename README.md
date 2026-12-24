@@ -35,7 +35,15 @@ npm run build
 npm run preview
 ```
 
-Le bundle généré dans `dist/` utilise `base: './'` afin de pouvoir être servi indifféremment à la racine (`/`) ou sous un sous-chemin (`/qwixx/`).
+Le bundle généré dans `dist/` utilise `base: './'` afin de pouvoir être servi indifféremment à la racine (`/`) ou sous un sous-chemin (`/qwixx/`, `/qwixx-3d/`).
+
+## Déploiement
+
+Le workflow GitHub Actions [`.github/workflows/pages.yml`](.github/workflows/pages.yml) construit et publie automatiquement le dossier `dist/` sur GitHub Pages à chaque push sur la branche `main` (ou sur déclenchement manuel via `workflow_dispatch`) :
+
+- **URL attendue** : `https://suissard.github.io/qwixx-3d/`
+- **Pipeline** : `npm ci` → `npm test` (bloquant, 30 tests Vitest) → `npm run build` → vérification de `dist/` (`index.html`, assets `.js`/`.css`, absence de chemins absolus `"/assets/"`) → publication directe de `dist/` via `actions/upload-pages-artifact@v3` et `actions/deploy-pages@v4`.
+- **Base relative obligatoire (`base: './'`)** : le même artefact `dist/` doit pouvoir être servi à la fois sur GitHub Pages sous `/qwixx-3d/` et derrière Caddy sous `/qwixx/`. Ne pas fixer `base` à `/qwixx-3d/` dans `vite.config.ts`.
 
 ## Architecture (`src/`)
 
@@ -72,6 +80,7 @@ Ouvrir `/?selftest=1` (en dev, sur `npm run preview`, ou dans le legacy `index.h
 
 ## Documentation technique
 
+- [Compte-rendu déploiement GitHub Pages React + Vite (24/12/2026)](docs/comptes-rendus/2026-12-24-pages-react.md)
 - [Compte-rendu migration React + Vite (24/12/2026)](docs/comptes-rendus/2026-12-24-react-vite.md)
 - [Compte-rendu pénalités et arbitrage des clôtures](docs/comptes-rendus/2026-12-24-penalites-et-clotures.md)
 - [Architecture IA et QR hors-ligne](docs/IA-et-QR.md)

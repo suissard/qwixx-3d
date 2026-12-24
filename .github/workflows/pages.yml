@@ -24,22 +24,45 @@ jobs:
       - name: Récupérer le dépôt
         uses: actions/checkout@v4
 
+      # Node 22 LTS avec cache npm pour accélérer les déploiements successifs.
+      - name: Configurer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # Installation déterministe alignée strictement sur package-lock.json.
+      - name: Installer les dépendances
+        run: npm ci
+
+      # Bloque la publication en cas de régression sur la suite Vitest (30 tests).
+      - name: Exécuter les tests
+        run: npm test
+
+      - name: Construire l'application
+        run: npm run build
+
+      # Empêche de publier un bundle incomplet ou compilé avec une base absolue qui casserait /qwixx-3d/.
+      - name: Vérifier l'artefact dist/
+        run: |
+          test -f dist/index.html || { echo "::error::dist/index.html manquant"; exit 1; }
+          compgen -G "dist/assets/*.js" >/dev/null || { echo "::error::Aucun bundle JS dans dist/assets/"; exit 1; }
+          compgen -G "dist/assets/*.css" >/dev/null || { echo "::error::Aucun fichier CSS dans dist/assets/"; exit 1; }
+          if grep -Eq '["'\'']/assets/' dist/index.html; then
+            echo "::error::Référence absolue /assets/ détectée dans dist/index.html (base doit rester ./)"
+            exit 1
+          fi
+
       - name: Activer GitHub Pages si nécessaire
         uses: actions/configure-pages@v5
         with:
           enablement: true
 
-      - name: Préparer l'artefact statique
-        run: |
-          mkdir -p _site
-          cp index.html _site/
-          [ -d assets ] && cp -r assets _site/ || true
-          touch _site/.nojekyll
-
+      # Publie directement le dossier dist/ produit par Vite (sans _site intermédiaire).
       - name: Téléverser l'artefact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: dist
 
       - name: Déployer
         id: deployment

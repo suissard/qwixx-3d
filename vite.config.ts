@@ -54,6 +54,9 @@ function legacyIndexPreservationPlugin(): Plugin {
 }
 
 export default defineConfig({
+  // IMPORTANT : conserver une base relative ('./') — ne PAS la passer à '/qwixx-3d/'.
+  // Le même bundle dist/ doit fonctionner sans recompilation derrière Caddy (/qwixx/)
+  // ET sur GitHub Pages (/qwixx-3d/). Une base absolue casserait l'une des deux cibles.
   base: './',
   plugins: [react(), tailwindcss(), legacyIndexPreservationPlugin()],
   build: {
