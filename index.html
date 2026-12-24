@@ -924,6 +924,15 @@
           <button id="btn-dismiss-manual-refusal" type="button" class="px-2 py-0.5 rounded-lg bg-rose-950/60 text-rose-200 text-[11px] font-bold shrink-0">✕</button>
         </div>
 
+        <!-- Bannière arbitrage clôture simultanée (perdant) -->
+        <div id="lock-loser-banner" class="hidden mb-2 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/50 text-amber-100 text-xs space-y-1.5">
+          <div class="flex items-start justify-between gap-2">
+            <span id="lock-loser-text" class="font-semibold leading-snug"></span>
+            <button id="btn-dismiss-lock-loser" type="button" class="px-2 py-0.5 rounded-lg bg-amber-950/60 text-amber-200 text-[11px] font-bold shrink-0">✕</button>
+          </div>
+          <div id="lock-loser-actions" class="hidden flex flex-wrap items-center gap-1.5"></div>
+        </div>
+
         <!-- En-tête fiche -->
         <div class="flex items-center justify-between gap-2 mb-2.5">
           <div class="flex items-center gap-2 min-w-0">
@@ -3340,6 +3349,8 @@
           if (GameState.phase === 'PHASE_2' && GameState.players[GameState.activePlayerIdx].id === sender.id) {
             hostProcessPhase2Confirm(msg.pick || null);
           }
+        } else if (msg.type === 'LOCK_LOSER_ALT') {
+          applyLockLoserAlternativeMove(sender.id, msg.row, msg.idx);
         }
       },
 
@@ -3502,7 +3513,9 @@
           activePlayerIdx: GameState.activePlayerIdx,
           phase: GameState.phase,
           dice: GameState.dice,
-          lockedRows: GameState.lockedRows,
+          lockedRows: { ...GameState.lockedRows },
+          lockedBy: normalizeLockedBy(GameState.lockedBy),
+          lockArbitrationNotices: GameState.lockArbitrationNotices || {},
           phase1Done: GameState.phase1Done,
           activeCrossedInPhase1: GameState.activeCrossedInPhase1,
           phase2Pick: GameState.phase2Pick,
@@ -3653,7 +3666,9 @@
 
       phase1Order: [],
       phase1Done: {},
-      phase1PendingLocks: new Set(),
+      phase1PendingLocks: [],
+      phase1ClaimSeq: 0,
+      lockArbitrationNotices: {},
 
       activeCrossedInPhase1: false,
       phase2Pick: null,
@@ -4318,6 +4333,109 @@
       return owner ? formatPlayerDisplayName(owner, state.players) : 'un autre joueur';
     }
 
+    function normalizeLockedBy(raw) {
+      const base = { red: null, yellow: null, green: null, blue: null };
+      if (!raw || typeof raw !== 'object') return base;
+      for (const key of ['red', 'yellow', 'green', 'blue']) {
+        const v = raw[key];
+        base[key] = (typeof v === 'number' && Number.isFinite(v)) ? v : null;
+      }
+      return base;
+    }
+
+    function applyRowLock(state, rowKey, winnerId) {
+      if (!state || !rowKey) return;
+      if (!state.lockedRows) state.lockedRows = { red: false, yellow: false, green: false, blue: false };
+      state.lockedBy = normalizeLockedBy(state.lockedBy);
+      state.lockedRows[rowKey] = true;
+      state.lockedBy[rowKey] = (typeof winnerId === 'number' && Number.isFinite(winnerId)) ? winnerId : null;
+      const winner = (state.players || []).find(p => p.id === winnerId);
+      if (winner && winner.locks) {
+        winner.locks[rowKey] = true;
+      }
+    }
+
+    function resolveLockClaims(claims, players, activePlayerIdx) {
+      if (!Array.isArray(claims) || claims.length === 0) return [];
+      const order = getManualPhase1Order(players, activePlayerIdx);
+      const rankById = new Map();
+      order.forEach((pIdx, rank) => {
+        const p = players[pIdx];
+        if (p) rankById.set(p.id, rank);
+      });
+
+      const byRow = new Map();
+      claims.forEach((c, i) => {
+        if (!c || !c.row || typeof c.playerId !== 'number') return;
+        if (!byRow.has(c.row)) byRow.set(c.row, []);
+        byRow.get(c.row).push({
+          row: c.row,
+          playerId: c.playerId,
+          seq: typeof c.seq === 'number' ? c.seq : i
+        });
+      });
+
+      const orderedRows = [
+        ...ROW_DEFS.map(r => r.key).filter(k => byRow.has(k)),
+        ...[...byRow.keys()].filter(k => !ROW_DEFS.some(r => r.key === k))
+      ];
+
+      return orderedRows.map(rowKey => {
+        const list = byRow.get(rowKey);
+        const dedup = new Map();
+        list.forEach(item => {
+          if (!dedup.has(item.playerId) || item.seq < dedup.get(item.playerId).seq) {
+            dedup.set(item.playerId, item);
+          }
+        });
+        const sorted = [...dedup.values()].sort((a, b) => {
+          const ra = rankById.has(a.playerId) ? rankById.get(a.playerId) : 999;
+          const rb = rankById.has(b.playerId) ? rankById.get(b.playerId) : 999;
+          if (ra !== rb) return ra - rb;
+          return a.seq - b.seq;
+        });
+        return {
+          row: rowKey,
+          winnerId: sorted[0].playerId,
+          losers: sorted.slice(1).map(x => x.playerId)
+        };
+      });
+    }
+
+    function buildLockLoserFeedback(state, rowKey, winnerId, loserId, phaseOverride = 'PHASE_1') {
+      const rowDef = ROW_DEFS.find(r => r.key === rowKey);
+      const rowLabel = rowDef ? rowDef.label.toLowerCase() : rowKey;
+      const winnerObj = (state && Array.isArray(state.players)) ? state.players.find(p => p.id === winnerId) : null;
+      const winnerName = winnerObj ? formatPlayerDisplayName(winnerObj, state.players) : getRowLockerName(state, rowKey);
+      const loserObj = (state && Array.isArray(state.players)) ? state.players.find(p => p.id === loserId) : null;
+      const rawMoves = loserObj ? getManualLegalMoves(state, loserObj, phaseOverride) : [];
+      const remainingMoves = rawMoves.map(m => {
+        const def = ROW_DEFS.find(r => r.key === m.row);
+        return {
+          row: m.row,
+          idx: m.idx,
+          number: def ? def.numbers[m.idx] : m.idx,
+          rowLabel: def ? def.label : m.row
+        };
+      });
+      const hasAlternative = remainingMoves.length > 0;
+      const movesSummary = remainingMoves.map(m => `${m.rowLabel} ${m.number}`).join(', ');
+      const message = hasAlternative
+        ? `🔒 Ligne ${rowLabel} clôturée par ${winnerName} — ta croix reste valide. Autre coup jouable ce tour : ${movesSummary}.`
+        : `🔒 Ligne ${rowLabel} clôturée par ${winnerName} — ta croix reste valide, aucune autre case jouable ce tour.`;
+      return {
+        row: rowKey,
+        rowLabel,
+        winnerId,
+        winnerName,
+        loserId,
+        remainingMoves,
+        hasAlternative,
+        consumed: false,
+        message
+      };
+    }
+
     function attemptManualCross(state, playerId, rowKey, idx) {
       if (!state || !Array.isArray(state.players)) {
         return { ok: false, reason: 'INVALID_STATE', message: 'État invalide.', remainingMoves: [] };
@@ -4355,10 +4473,7 @@
       player.rows[rowKey].sort((a, b) => a - b);
       let lockedRow = null;
       if (idx === 10) {
-        player.locks[rowKey] = true;
-        state.lockedRows[rowKey] = true;
-        if (!state.lockedBy) state.lockedBy = { red: null, yellow: null, green: null, blue: null };
-        state.lockedBy[rowKey] = playerId;
+        applyRowLock(state, rowKey, playerId);
         lockedRow = rowKey;
       }
 
@@ -4366,23 +4481,27 @@
     }
 
     function resolveManualSimultaneousLockClaims(state, claims) {
-      const order = getManualPhase1Order(state.players, state.activePlayerIdx);
-      const rankById = new Map();
-      order.forEach((pIdx, rank) => {
-        const p = state.players[pIdx];
-        if (p) rankById.set(p.id, rank);
+      const list = Array.isArray(claims) ? claims : [];
+      const resolutions = resolveLockClaims(list, state.players, state.activePlayerIdx);
+      const claimLookup = new Map();
+      list.forEach(c => {
+        if (c && c.row && typeof c.playerId === 'number') {
+          claimLookup.set(`${c.row}:${c.playerId}`, c);
+        }
       });
 
-      const sortedClaims = [...(claims || [])].sort((a, b) => {
-        const ra = rankById.has(a.playerId) ? rankById.get(a.playerId) : 999;
-        const rb = rankById.has(b.playerId) ? rankById.get(b.playerId) : 999;
-        return ra - rb;
+      const results = [];
+      resolutions.forEach(({ row, winnerId, losers }) => {
+        const orderedIds = [winnerId, ...losers];
+        orderedIds.forEach(pid => {
+          const claim = claimLookup.get(`${row}:${pid}`) || { playerId: pid, row, idx: 10 };
+          results.push({
+            claim,
+            result: attemptManualCross(state, pid, row, claim.idx)
+          });
+        });
       });
-
-      return sortedClaims.map(c => ({
-        claim: c,
-        result: attemptManualCross(state, c.playerId, c.row, c.idx)
-      }));
+      return results;
     }
 
     function evaluateManualPassState(state, player) {
@@ -4425,7 +4544,7 @@
         })),
         activePlayerIdx: GameState.activePlayerIdx,
         lockedRows: { ...GameState.lockedRows },
-        lockedBy: { ...GameState.lockedBy },
+        lockedBy: normalizeLockedBy(GameState.lockedBy),
         activeCrossedInPhase1: GameState.activeCrossedInPhase1,
         journalLength: Array.isArray(GameState.journal) ? GameState.journal.length : 0,
         dice: { ...GameState.dice }
@@ -4507,7 +4626,7 @@
         }));
         GameState.activePlayerIdx = snap.activePlayerIdx;
         GameState.lockedRows = { ...snap.lockedRows };
-        GameState.lockedBy = { ...snap.lockedBy };
+        GameState.lockedBy = normalizeLockedBy(snap.lockedBy);
         GameState.activeCrossedInPhase1 = snap.activeCrossedInPhase1;
         GameState.journal = (GameState.journal || []).slice(0, snap.journalLength);
         GameState.manualDiceDraft = { ...snap.dice };
@@ -4521,7 +4640,9 @@
       GameState.viewingPlayerIdx = GameState.activePlayerIdx;
       GameState.phase1Order = [];
       GameState.phase1Done = {};
-      GameState.phase1PendingLocks = new Set();
+      GameState.phase1PendingLocks = [];
+      GameState.phase1ClaimSeq = 0;
+      GameState.lockArbitrationNotices = {};
       GameState.phase2Pick = null;
       GameState.localTempPick = null;
       GameState.selectedWhiteDieForP2 = null;
@@ -4575,7 +4696,9 @@
       GameState.lockedBy = { red: null, yellow: null, green: null, blue: null };
       GameState.phase = mode === 'MANUAL' ? 'MANUAL_INPUT' : 'ROLL';
       GameState.phase1Done = {};
-      GameState.phase1PendingLocks = new Set();
+      GameState.phase1PendingLocks = [];
+      GameState.phase1ClaimSeq = 0;
+      GameState.lockArbitrationNotices = {};
       GameState.phase2Pick = null;
       GameState.localTempPick = null;
       GameState.selectedWhiteDieForP2 = null;
@@ -4638,7 +4761,11 @@
       GameState.activePlayerIdx = msg.activePlayerIdx;
       GameState.phase = msg.phase;
       GameState.dice = msg.dice;
-      GameState.lockedRows = msg.lockedRows;
+      GameState.lockedRows = msg.lockedRows || { red: false, yellow: false, green: false, blue: false };
+      GameState.lockedBy = normalizeLockedBy(msg.lockedBy);
+      GameState.lockArbitrationNotices = (msg.lockArbitrationNotices && typeof msg.lockArbitrationNotices === 'object')
+        ? msg.lockArbitrationNotices
+        : {};
       GameState.phase1Done = msg.phase1Done || {};
       GameState.activeCrossedInPhase1 = Boolean(msg.activeCrossedInPhase1);
       GameState.phase2Pick = msg.phase2Pick || null;
@@ -4673,7 +4800,7 @@
           const whiteSum = GameState.dice.white1 + GameState.dice.white2;
           showToast(`⚪ Action 1 : Dés blancs = ${whiteSum} (Tous ensemble !)`, 2200);
         } else if (ev.kind === 'LOCK') {
-          triggerLockCelebration(ev.lockedNames || []);
+          triggerLockCelebration(ev.lockInfos || ev.lockedNames || []);
         } else if (ev.kind === 'PHASE_2_START') {
           const ap = GameState.players[GameState.activePlayerIdx];
           const av = getPlayerAvatar(ap);
@@ -4731,7 +4858,9 @@
 
     function beginPhase1() {
       GameState.phase = 'PHASE_1';
-      GameState.phase1PendingLocks = new Set();
+      GameState.phase1PendingLocks = [];
+      GameState.phase1ClaimSeq = 0;
+      GameState.lockArbitrationNotices = {};
       GameState.phase1Done = {};
       GameState.phase1Order = [];
       GameState.localTempPick = null;
@@ -4885,13 +5014,16 @@
           player.rows[pick.row].push(pick.idx);
           player.rows[pick.row].sort((a, b) => a - b);
           if (pick.idx === 10) {
-            player.locks[pick.row] = true;
-            GameState.phase1PendingLocks.add(pick.row);
+            GameState.phase1PendingLocks.push({
+              row: pick.row,
+              playerId: player.id,
+              seq: ++GameState.phase1ClaimSeq
+            });
           }
           addJournalEntry({
             kind: 'CROSS',
             playerId: player.id,
-            text: `coche ${rowDef.numbers[pick.idx]} (${rowDef.label})${pick.idx === 10 ? ' 🔒' : ''}`
+            text: `coche ${rowDef.numbers[pick.idx]} (${rowDef.label})`
           });
           if (player.id === GameState.players[GameState.activePlayerIdx].id) {
             GameState.activeCrossedInPhase1 = true;
@@ -4965,7 +5097,13 @@
             });
           }
           if (res.lockedRow && rowDef) {
-            triggerLockCelebration([rowDef.label]);
+            const winnerName = formatPlayerDisplayName(player);
+            addJournalEntry({
+              kind: 'LOCK',
+              playerId: null,
+              text: `🔒 Ligne ${rowDef.label.toLowerCase()} clôturée par ${winnerName}`
+            });
+            triggerLockCelebration([{ row: res.lockedRow, label: rowDef.label, winnerId: player.id, winnerName }]);
           }
           if (player.id === GameState.players[GameState.activePlayerIdx].id) {
             GameState.activeCrossedInPhase1 = true;
@@ -4982,15 +5120,18 @@
           player.rows[row].push(idx);
           player.rows[row].sort((a, b) => a - b);
           if (idx === 10) {
-            player.locks[row] = true;
-            GameState.phase1PendingLocks.add(row);
+            GameState.phase1PendingLocks.push({
+              row,
+              playerId: player.id,
+              seq: ++GameState.phase1ClaimSeq
+            });
           }
           const rowDef = ROW_DEFS.find(r => r.key === row);
           if (rowDef) {
             addJournalEntry({
               kind: 'CROSS',
               playerId: player.id,
-              text: `coche ${rowDef.numbers[idx]} (${rowDef.label})${idx === 10 ? ' 🔒' : ''}`
+              text: `coche ${rowDef.numbers[idx]} (${rowDef.label})`
             });
           }
           if (player.id === GameState.players[GameState.activePlayerIdx].id) {
@@ -5014,18 +5155,44 @@
 
     function finalizePhase1() {
       const lockedNames = [];
-      if (GameState.phase1PendingLocks.size > 0) {
-        GameState.phase1PendingLocks.forEach(rowKey => {
-          GameState.lockedRows[rowKey] = true;
-          const def = ROW_DEFS.find(r => r.key === rowKey);
-          if (def) lockedNames.push(def.label);
+      const lockInfos = [];
+      if (Array.isArray(GameState.phase1PendingLocks) && GameState.phase1PendingLocks.length > 0) {
+        const resolutions = resolveLockClaims(GameState.phase1PendingLocks, GameState.players, GameState.activePlayerIdx);
+        resolutions.forEach(({ row, winnerId, losers }) => {
+          applyRowLock(GameState, row, winnerId);
+          losers.forEach(loserId => {
+            const loser = GameState.players.find(p => p.id === loserId);
+            if (loser && loser.locks) loser.locks[row] = false;
+          });
+          const def = ROW_DEFS.find(r => r.key === row);
+          const label = def ? def.label : row;
+          const winnerName = getRowLockerName(GameState, row);
+          lockedNames.push(label);
+          lockInfos.push({ row, label, winnerId, winnerName });
+          addJournalEntry({
+            kind: 'LOCK',
+            playerId: null,
+            text: `🔒 Ligne ${label.toLowerCase()} clôturée par ${winnerName}`
+          });
         });
+
+        resolutions.forEach(({ row, winnerId, losers }) => {
+          losers.forEach(loserId => {
+            const loser = GameState.players.find(p => p.id === loserId);
+            const fb = buildLockLoserFeedback(GameState, row, winnerId, loserId, 'PHASE_1');
+            if (loser && !loser.isBot) {
+              GameState.lockArbitrationNotices[loserId] = fb;
+            }
+          });
+        });
+
+        GameState.phase1PendingLocks = [];
         if (GameState.mode !== 'MANUAL') {
           DiceArena3D.setLockedColors(GameState.lockedRows);
         }
-        triggerLockCelebration(lockedNames);
+        triggerLockCelebration(lockInfos);
         if (GameState.mode === 'MULTI_HOST') {
-          NetManager.broadcastGameState({ kind: 'LOCK', lockedNames });
+          NetManager.broadcastGameState({ kind: 'LOCK', lockedNames, lockInfos });
         }
       }
 
@@ -5088,32 +5255,39 @@
         const { row, idx } = validPick;
         activePlayer.rows[row].push(idx);
         activePlayer.rows[row].sort((a, b) => a - b);
+        let lockInfo = null;
         if (idx === 10) {
-          activePlayer.locks[row] = true;
-          GameState.lockedRows[row] = true;
-          if (!GameState.lockedBy) GameState.lockedBy = { red: null, yellow: null, green: null, blue: null };
-          GameState.lockedBy[row] = activePlayer.id;
+          applyRowLock(GameState, row, activePlayer.id);
           if (GameState.mode !== 'MANUAL') {
             DiceArena3D.setLockedColors(GameState.lockedRows);
           }
           const def = ROW_DEFS.find(r => r.key === row);
           newlyLockedName = def ? def.label : row;
+          const winnerName = formatPlayerDisplayName(activePlayer);
+          lockInfo = { row, label: newlyLockedName, winnerId: activePlayer.id, winnerName };
         }
         const defP2 = ROW_DEFS.find(r => r.key === row);
         if (defP2) {
           addJournalEntry({
             kind: 'CROSS',
             playerId: activePlayer.id,
-            text: `coche ${defP2.numbers[idx]} (${defP2.label})${idx === 10 ? ' 🔒' : ''}`
+            text: `coche ${defP2.numbers[idx]} (${defP2.label})`
+          });
+        }
+        if (lockInfo) {
+          addJournalEntry({
+            kind: 'LOCK',
+            playerId: null,
+            text: `🔒 Ligne ${lockInfo.label.toLowerCase()} clôturée par ${lockInfo.winnerName}`
           });
         }
         GameState.phase2Pick = null;
         GameState.localTempPick = null;
 
         if (newlyLockedName) {
-          triggerLockCelebration([newlyLockedName]);
+          triggerLockCelebration([lockInfo]);
           if (GameState.mode === 'MULTI_HOST') {
-            NetManager.broadcastGameState({ kind: 'LOCK', lockedNames: [newlyLockedName] });
+            NetManager.broadcastGameState({ kind: 'LOCK', lockedNames: [newlyLockedName], lockInfos: [lockInfo] });
           }
           if (getLockedCount() >= 2) {
             endGame('2 rangées clôturées !');
@@ -5167,6 +5341,7 @@
       GameState.manualEditHistory = [];
       GameState.manualTurnSnapshot = null;
       GameState.manualRefusalMessage = '';
+      GameState.lockArbitrationNotices = {};
       GameState.lastAnimatedKey = null;
       if (GameState.mode !== 'MANUAL') {
         DiceArena3D.highlightDice('ROLL');
@@ -5203,11 +5378,85 @@
       hostProcessPhase2Confirm(GameState.phase2Pick);
     }
 
-    function triggerLockCelebration(rowNames) {
+    function applyLockLoserAlternativeMove(loserId, rowKey, idx) {
+      if (GameState.mode === 'MULTI_GUEST') {
+        if (loserId !== NetManager.myPlayerId) return false;
+        NetManager.sendToHost({ type: 'LOCK_LOSER_ALT', token: NetManager.getToken(), row: rowKey, idx });
+        return true;
+      }
+      const notice = GameState.lockArbitrationNotices && GameState.lockArbitrationNotices[loserId];
+      if (!notice || notice.consumed) return false;
+      const player = GameState.players.find(p => p.id === loserId);
+      if (!player) return false;
+      const isAllowed = notice.remainingMoves.some(m => m.row === rowKey && m.idx === idx);
+      if (!isAllowed || !canManualCrossCell(GameState, player, rowKey, idx)) return false;
+
+      player.rows[rowKey].push(idx);
+      player.rows[rowKey].sort((a, b) => a - b);
+      const rowDef = ROW_DEFS.find(r => r.key === rowKey);
+      let lockInfo = null;
+      if (idx === 10) {
+        applyRowLock(GameState, rowKey, player.id);
+        if (GameState.mode !== 'MANUAL') {
+          DiceArena3D.setLockedColors(GameState.lockedRows);
+        }
+        const winnerName = formatPlayerDisplayName(player);
+        lockInfo = { row: rowKey, label: rowDef ? rowDef.label : rowKey, winnerId: player.id, winnerName };
+      }
+      if (rowDef) {
+        addJournalEntry({
+          kind: 'CROSS',
+          playerId: player.id,
+          text: `coche ${rowDef.numbers[idx]} (${rowDef.label}) (coup alternatif)`
+        });
+      }
+      if (lockInfo) {
+        addJournalEntry({
+          kind: 'LOCK',
+          playerId: null,
+          text: `🔒 Ligne ${lockInfo.label.toLowerCase()} clôturée par ${lockInfo.winnerName}`
+        });
+      }
+      notice.consumed = true;
+      delete GameState.lockArbitrationNotices[loserId];
+
+      SoundEngine.playCross(getRowCrossCount(player, rowKey, null));
+      if (lockInfo) {
+        triggerLockCelebration([lockInfo]);
+        if (GameState.mode === 'MULTI_HOST') {
+          NetManager.broadcastGameState({ kind: 'LOCK', lockedNames: [lockInfo.label], lockInfos: [lockInfo] });
+        }
+        if (getLockedCount() >= 2) {
+          endGame('2 rangées clôturées !');
+          return true;
+        }
+      } else if (GameState.mode === 'MULTI_HOST') {
+        NetManager.broadcastGameState();
+      }
+      renderAll();
+      return true;
+    }
+
+    function formatLockCelebrationMessage(lockItems) {
+      const items = Array.isArray(lockItems) ? lockItems : [];
+      if (items.length === 0) return '🔒 Rangée clôturée ! Dé retiré !';
+      const parts = items.map(item => {
+        if (item && typeof item === 'object') {
+          const label = String(item.label || item.row || '').toLowerCase();
+          return item.winnerName
+            ? `🔒 Ligne ${label} clôturée par ${item.winnerName}`
+            : `🔒 Ligne ${label} clôturée`;
+        }
+        return `🔒 Rangée ${String(item)} clôturée`;
+      });
+      return `${parts.join(' • ')} ! Dé retiré !`;
+    }
+
+    function triggerLockCelebration(lockItems) {
       SoundEngine.playRowLock();
       vibrate([40, 30, 60, 30, 90]);
       FX.fireworks(['#fde047', '#ffffff', '#ef4444', '#22c55e', '#3b82f6'], 2);
-      showToast(`🔒 Rangée ${rowNames.join(' & ')} CLÔTURÉE ! Dé retiré !`, 2800);
+      showToast(formatLockCelebrationMessage(lockItems), 3000);
     }
 
     function endGame(reasonText) {
@@ -5655,6 +5904,9 @@
 
       const visible = GameState.journalExpanded ? entries : entries.slice(-4);
       listEl.innerHTML = visible.map(entry => {
+        if (entry.kind === 'LOCK') {
+          return `<div class="text-amber-300 font-semibold leading-snug">${escapeHtml(entry.text)}</div>`;
+        }
         if (typeof entry.playerId === 'number') {
           const p = GameState.players.find(pl => pl.id === entry.playerId);
           if (p) {
@@ -6147,6 +6399,53 @@
         refusalBanner.classList.toggle('hidden', !showRefusal);
         if (showRefusal) refusalTextEl.textContent = `⚠️ ${GameState.manualRefusalMessage}`;
       }
+
+      const notices = GameState.lockArbitrationNotices || {};
+      let activeNotice = notices[player.id] || null;
+      if (!activeNotice && !NetManager.isMulti()) {
+        const anyNoticeKey = Object.keys(notices).find(k => notices[k] && !notices[k].consumed);
+        if (anyNoticeKey !== undefined) activeNotice = notices[anyNoticeKey];
+      }
+      const loserBanner = document.getElementById('lock-loser-banner');
+      const loserTextEl = document.getElementById('lock-loser-text');
+      const loserActionsEl = document.getElementById('lock-loser-actions');
+      const loserAltMap = new Map();
+      if (loserBanner && loserTextEl && loserActionsEl) {
+        if (activeNotice && !activeNotice.consumed) {
+          const noticePlayer = GameState.players.find(p => p.id === activeNotice.loserId);
+          const prefix = (noticePlayer && noticePlayer.id !== player.id)
+            ? `${formatPlayerDisplayName(noticePlayer)} : `
+            : '';
+          loserBanner.classList.remove('hidden');
+          loserTextEl.textContent = `${prefix}${activeNotice.message}`;
+          if (activeNotice.hasAlternative && activeNotice.remainingMoves.length > 0) {
+            loserActionsEl.classList.remove('hidden');
+            loserActionsEl.innerHTML = activeNotice.remainingMoves.map(m => `
+              <button type="button" data-loser-id="${activeNotice.loserId}" data-alt-row="${m.row}" data-alt-idx="${m.idx}"
+                class="lock-loser-alt-btn btn-3d px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-bold text-[11px]">
+                ✓ Jouer ${escapeHtml(m.rowLabel)} ${m.number}
+              </button>
+            `).join('');
+            loserActionsEl.querySelectorAll('.lock-loser-alt-btn').forEach(btn => {
+              btn.addEventListener('click', () => {
+                applyLockLoserAlternativeMove(Number(btn.dataset.loserId), btn.dataset.altRow, Number(btn.dataset.altIdx));
+              });
+            });
+            if (activeNotice.loserId === player.id) {
+              activeNotice.remainingMoves.forEach(m => {
+                loserAltMap.set(`${m.row}:${m.idx}`, m);
+              });
+            }
+          } else {
+            loserActionsEl.classList.add('hidden');
+            loserActionsEl.innerHTML = '';
+          }
+        } else {
+          loserBanner.classList.add('hidden');
+          loserActionsEl.classList.add('hidden');
+          loserActionsEl.innerHTML = '';
+        }
+      }
       const sheetAvEl = document.getElementById('sheet-avatar');
       sheetAvEl.className = `w-9 h-9 rounded-xl ${av.bg} border flex items-center justify-center text-xl leading-none shrink-0`;
       sheetAvEl.textContent = av.emoji;
@@ -6243,6 +6542,7 @@
           const isTempSelected = tempPick && tempPick.row === r.key && tempPick.idx === idx;
           const isSkipped = !isCrossedPermanent && idx < rightmost;
           const isValid = validMap.has(`${r.key}:${idx}`);
+          const isLoserAlt = !isValid && loserAltMap.has(`${r.key}:${idx}`);
           const isLastNeedsFive = idx === 10 && !isCrossedPermanent && player.rows[r.key].length < 5;
           const animKey = `${player.id}:${r.key}:${idx}`;
           const shouldAnimateDraw = GameState.lastAnimatedKey === animKey && isTempSelected;
@@ -6259,14 +6559,14 @@
 
           const btn = document.createElement('button');
           btn.type = 'button';
-          btn.disabled = !isValid && !isManualLockedCandidate;
+          btn.disabled = !isValid && !isLoserAlt && !isManualLockedCandidate;
 
           let cellClasses = 'relative h-9 sm:h-11 rounded-md sm:rounded-lg font-display font-bold text-xs sm:text-base flex items-center justify-center transition-all ';
           if (isTempSelected) {
             cellClasses += 'bg-white text-slate-900 cell-selected-temp animate-pop cursor-pointer ';
           } else if (isCrossedPermanent) {
             cellClasses += 'bg-white/95 text-slate-900/40 ';
-          } else if (isValid) {
+          } else if (isValid || isLoserAlt) {
             cellClasses += 'bg-white text-slate-900 cell-valid ';
           } else if (isManualLockedCandidate) {
             cellClasses += 'bg-slate-950/45 text-white/45 cursor-pointer hover:bg-rose-950/50 ';
@@ -6277,7 +6577,7 @@
           }
 
           btn.className = cellClasses;
-          if (!isCrossedPermanent && !isSkipped && !isLockedGlobal && !isValid && !isTempSelected) {
+          if (!isCrossedPermanent && !isSkipped && !isLockedGlobal && !isValid && !isLoserAlt && !isTempSelected) {
             btn.style.color = r.textCol;
           }
 
@@ -6295,6 +6595,7 @@
 
           btn.innerHTML = inner;
           if (isValid) btn.addEventListener('click', () => handleCellTap(r.key, idx, btn));
+          else if (isLoserAlt) btn.addEventListener('click', () => applyLockLoserAlternativeMove(player.id, r.key, idx));
           else if (isManualLockedCandidate) btn.addEventListener('click', () => handleManualLockedCellTap(r.key, idx));
           grid.appendChild(btn);
         });
@@ -6951,6 +7252,15 @@
       document.getElementById('btn-manual-correct-top').addEventListener('click', correctManualDiceInput);
       document.getElementById('btn-dismiss-manual-refusal').addEventListener('click', () => {
         GameState.manualRefusalMessage = '';
+        renderScorecard();
+      });
+      document.getElementById('btn-dismiss-lock-loser').addEventListener('click', () => {
+        const vp = GameState.players[GameState.viewingPlayerIdx];
+        if (vp && GameState.lockArbitrationNotices && GameState.lockArbitrationNotices[vp.id]) {
+          delete GameState.lockArbitrationNotices[vp.id];
+        } else {
+          GameState.lockArbitrationNotices = {};
+        }
         renderScorecard();
       });
       document.querySelectorAll('.ai-speed-setup-btn').forEach(btn => {
