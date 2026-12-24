@@ -41,13 +41,14 @@ export function createBrowserTimers(): TimerApi {
 
 class PeerJsConnectionAdapter implements PeerConnectionLike {
   private conn: DataConnection;
+  private closedNotified = false;
 
   constructor(conn: DataConnection) {
     this.conn = conn;
   }
 
   get open(): boolean {
-    return this.conn.open;
+    return this.conn.open && !this.closedNotified;
   }
 
   send(data: unknown): void {
@@ -68,7 +69,18 @@ class PeerJsConnectionAdapter implements PeerConnectionLike {
     } else if (event === 'data') {
       this.conn.on('data', cb as (data: unknown) => void);
     } else if (event === 'close') {
-      this.conn.on('close', cb as () => void);
+      const handler = cb as () => void;
+      const fireCloseOnce = () => {
+        if (this.closedNotified) return;
+        this.closedNotified = true;
+        handler();
+      };
+      this.conn.on('close', fireCloseOnce);
+      this.conn.on('iceStateChanged', (iceState) => {
+        if (iceState === 'disconnected' || iceState === 'failed' || iceState === 'closed') {
+          fireCloseOnce();
+        }
+      });
     } else if (event === 'error') {
       this.conn.on('error', cb as (err: PeerErrorLike) => void);
     }
