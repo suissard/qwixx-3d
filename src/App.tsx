@@ -18,6 +18,7 @@ import { PlayerStatusStrip } from './ui/PlayerStatusStrip';
 import { ProfileModal } from './ui/ProfileModal';
 import { RulesModal } from './ui/RulesModal';
 import { Scorecard } from './ui/Scorecard';
+import { SelfTestOverlay } from './ui/SelfTestOverlay';
 import { SetupScreen } from './ui/SetupScreen';
 import { ToastBanner } from './ui/ToastBanner';
 import { VictoryModal } from './ui/VictoryModal';
@@ -214,10 +215,20 @@ function GameShell() {
   );
 }
 
+function isSelfTestMode(): boolean {
+  try {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('selftest') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function App() {
   return (
     <GameProvider>
       <GameShell />
+      <SelfTestOverlay enabled={isSelfTestMode()} />
     </GameProvider>
   );
 }
