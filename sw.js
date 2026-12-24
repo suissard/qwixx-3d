@@ -3,7 +3,7 @@
    ============================================================ */
 
 const CACHE_PREFIX = 'qwixx3d-';
-const CACHE_VERSION = 'qwixx3d-v1';
+const CACHE_VERSION = 'qwixx3d-v2';
 
 // Tous les chemins locaux sont relatifs au répertoire du service worker
 const LOCAL_SHELL_ASSETS = [
