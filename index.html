@@ -7762,6 +7762,9 @@
       const savedDice = { ...GameState.dice };
       const savedP1Order = [...GameState.phase1Order];
       const savedP1Done = GameState.phase1Done;
+      const savedP1PendingLocks = Array.isArray(GameState.phase1PendingLocks) ? [...GameState.phase1PendingLocks] : [];
+      const savedP1ClaimSeq = GameState.phase1ClaimSeq;
+      const savedLockNotices = GameState.lockArbitrationNotices;
       const savedP2Pick = GameState.phase2Pick;
       const savedActiveCrossed = GameState.activeCrossedInPhase1;
       const savedJournal = GameState.journal;
@@ -8350,6 +8353,190 @@
           const passDiscreet = evaluateManualPassState(stOpen, pHasMove);
           assert(passDiscreet.hasLegalMoves && !passDiscreet.highlightPass, 'coups possibles -> bouton Passer reste discret');
         });
+
+        test('Arbitrage clôture : 2 joueurs sur la même rangée -> le lanceur gagne, le perdant garde sa croix du 10', () => {
+          const p0 = createPlayerData(0, 'Maman', 0);
+          const p1 = createPlayerData(1, 'Papa', 1);
+          p0.rows.red = [0, 1, 2, 3, 4];
+          p1.rows.red = [0, 1, 2, 3, 4];
+
+          GameState.mode = 'LOCAL';
+          GameState.players = [p0, p1];
+          GameState.activePlayerIdx = 1; // Papa lance les dés
+          GameState.viewingPlayerIdx = 1;
+          GameState.dice = { white1: 6, white2: 6, red: 2, yellow: 3, green: 4, blue: 5 };
+          GameState.lockedRows = { red: false, yellow: false, green: false, blue: false };
+          GameState.lockedBy = { red: null, yellow: null, green: null, blue: null };
+          GameState.phase = 'PHASE_1';
+          GameState.phase1Order = getManualPhase1Order(GameState.players, 1);
+          GameState.phase1Done = { 0: { acted: false, pick: null }, 1: { acted: false, pick: null } };
+          GameState.phase1PendingLocks = [];
+          GameState.phase1ClaimSeq = 0;
+          GameState.lockArbitrationNotices = {};
+          GameState.journal = [];
+
+          // Maman (non active) confirme en premier, puis Papa (lanceur) confirme
+          GameState.viewingPlayerIdx = 0;
+          GameState.phase1Done[0].pick = { row: 'red', idx: 10 };
+          confirmPhase1CurrentPlayer();
+          GameState.viewingPlayerIdx = 1;
+          GameState.phase1Done[1].pick = { row: 'red', idx: 10 };
+          confirmPhase1CurrentPlayer();
+
+          assert(GameState.lockedRows.red === true, 'la rangée rouge doit être clôturée');
+          assertEq(GameState.lockedBy.red, 1, 'Papa (lanceur) doit être propriétaire de la clôture');
+          assert(p1.locks.red === true, 'Papa gagne le bonus cadenas');
+          assert(p0.rows.red.includes(10), 'Maman conserve sa croix sur le 10');
+          assert(p0.locks.red === false, 'Maman n’est pas propriétaire du cadenas');
+          assert(!canCrossCell(p0, 'red', 10), 'Maman ne peut pas reprendre la clôture');
+          assert(!canManualCrossCell(GameState, p0, 'red', 10), 'Maman ne peut pas reprendre la clôture en mode manuel');
+          assert(GameState.journal.some(e => e.kind === 'LOCK' && e.text.includes('Ligne rouge clôturée par Papa')), 'le journal nomme le gagnant');
+          assert(formatLockCelebrationMessage([{ row: 'red', label: 'Rouge', winnerId: 1, winnerName: 'Papa' }]).includes('🔒 Ligne rouge clôturée par Papa'), 'la célébration nomme le gagnant');
+        });
+
+        test('Arbitrage clôture : 3 joueurs, ordre d’arrivée ≠ ordre de tour -> suit l’ordre de tour', () => {
+          const players = [
+            createPlayerData(0, 'Maman', 0),
+            createPlayerData(1, 'Papa', 1),
+            createPlayerData(2, 'Léo', 2)
+          ];
+          // activePlayerIdx = 1 -> ordre de tour : 1 (Papa), 2 (Léo), 0 (Maman)
+          const res1 = resolveLockClaims([
+            { row: 'red', playerId: 0, seq: 1 },
+            { row: 'red', playerId: 2, seq: 2 },
+            { row: 'red', playerId: 1, seq: 3 }
+          ], players, 1);
+          assertEq(res1.length, 1, 'une rangée résolue');
+          assertEq(res1[0].winnerId, 1, 'Papa (lanceur) gagne malgré une arrivée en dernier');
+          assertEq(res1[0].losers, [2, 0], 'perdants classés dans l’ordre de tour (Léo puis Maman)');
+
+          // Cas où le lanceur (1) ne réclame pas : Léo (2) doit battre Maman (0) même si Maman arrive avant
+          const res2 = resolveLockClaims([
+            { row: 'blue', playerId: 0, seq: 1 },
+            { row: 'blue', playerId: 2, seq: 2 }
+          ], players, 1);
+          assertEq(res2[0].winnerId, 2, 'Léo (suivant dans le sens horaire) gagne devant Maman');
+          assertEq(res2[0].losers, [0], 'Maman est perdante');
+        });
+
+        test('Arbitrage clôture : perdant avec autre coup légal vs perdant sans autre coup', () => {
+          const winner = createPlayerData(0, 'Maman', 0);
+          const loserWithAlt = createPlayerData(1, 'Papa', 1);
+          const loserNoAlt = createPlayerData(2, 'Léo', 2);
+
+          winner.rows.red = [0, 1, 2, 3, 4, 10];
+          winner.locks.red = true;
+          loserWithAlt.rows.red = [0, 1, 2, 3, 4, 10];
+          loserWithAlt.rows.yellow = [0, 1, 2, 3, 4]; // Peut encore cocher Jaune 12 (idx 10)
+          loserNoAlt.rows.red = [0, 1, 2, 3, 4, 10];
+          loserNoAlt.rows.yellow = [0, 1]; // < 5 croix -> ne peut pas cocher Jaune 12
+          loserNoAlt.rows.green = [0];     // 12 déjà coché en Vert
+          loserNoAlt.rows.blue = [0];      // 12 déjà coché en Bleu
+
+          const st = {
+            players: [winner, loserWithAlt, loserNoAlt],
+            activePlayerIdx: 0,
+            phase: 'PHASE_1',
+            dice: { white1: 6, white2: 6, red: 2, yellow: 3, green: 4, blue: 5 },
+            lockedRows: { red: true, yellow: false, green: false, blue: false },
+            lockedBy: { red: 0, yellow: null, green: null, blue: null }
+          };
+
+          const fbWithAlt = buildLockLoserFeedback(st, 'red', 0, 1, 'PHASE_1');
+          assert(fbWithAlt.hasAlternative === true, 'le perdant avec coup légal reçoit une proposition');
+          assert(fbWithAlt.remainingMoves.length >= 1, 'au moins un coup alternatif proposé');
+          assert(fbWithAlt.remainingMoves.some(m => m.row === 'yellow' && m.idx === 10), 'Jaune 12 proposé comme alternative');
+
+          const fbNoAlt = buildLockLoserFeedback(st, 'red', 0, 2, 'PHASE_1');
+          assert(fbNoAlt.hasAlternative === false, 'le perdant sans coup légal n’a pas d’alternative');
+          assertEq(fbNoAlt.remainingMoves.length, 0, '0 coup alternatif');
+          assert(fbNoAlt.message.includes('aucune autre case jouable ce tour'), 'message explicite si aucune autre case jouable');
+        });
+
+        test('Arbitrage clôture : lockedBy survit à la sérialisation/désérialisation et compatibilité état ancien', () => {
+          const p0 = createPlayerData(0, 'Maman', 0);
+          const p1 = createPlayerData(1, 'Papa', 1);
+          GameState.players = [p0, p1];
+          GameState.activePlayerIdx = 0;
+          GameState.lockedRows = { red: false, yellow: false, green: false, blue: false };
+          GameState.lockedBy = { red: null, yellow: null, green: null, blue: null };
+
+          applyRowLock(GameState, 'red', 1);
+          assertEq(GameState.lockedBy.red, 1, 'lockedBy.red renseigné après résolution');
+
+          const payload = NetManager.buildGameStatePayload(0);
+          const roundTrip = JSON.parse(JSON.stringify(payload));
+          assertEq(roundTrip.lockedBy.red, 1, 'lockedBy.red survit au JSON round-trip');
+          assertEq(normalizeLockedBy(roundTrip.lockedBy).red, 1, 'normalizeLockedBy conserve l’identifiant du gagnant');
+
+          // Compatibilité ascendante : un état ancien sans lockedBy ne plante pas et se replie sur « un autre joueur »
+          const legacyState = { players: [p0, p1], lockedRows: { red: true, yellow: false, green: false, blue: false } };
+          assertEq(normalizeLockedBy(legacyState.lockedBy), { red: null, yellow: null, green: null, blue: null }, 'normalizeLockedBy sans champ -> tout à null');
+          assertEq(getRowLockerName(legacyState, 'red'), 'un autre joueur', 'repli sur « un autre joueur » sans lockedBy');
+        });
+
+        test('HUD pénalités : formatPenaltyStatus couvre 0, 3, 4 et valeurs hors bornes sans jamais NaN', () => {
+          const s0 = formatPenaltyStatus(0);
+          assertEq(s0.count, 0, '0 -> count 0');
+          assertEq(s0.state, 'neutral', '0 -> état neutre');
+          assertEq(s0.text, '❌ 0/4', '0 -> texte ❌ 0/4');
+
+          const s3 = formatPenaltyStatus(3);
+          assertEq(s3.count, 3, '3 -> count 3');
+          assertEq(s3.state, 'warning', '3 -> état alerte');
+          assertEq(s3.text, '❌ 3/4', '3 -> texte ❌ 3/4');
+
+          const s4 = formatPenaltyStatus(4);
+          assertEq(s4.count, 4, '4 -> count 4');
+          assertEq(s4.state, 'eliminated', '4 -> état éliminé');
+          assertEq(s4.badgeLabel, 'ÉLIMINÉ', '4 -> libellé explicite ÉLIMINÉ');
+
+          for (const bad of [-3, 99, NaN, undefined, null, 'abc']) {
+            const sb = formatPenaltyStatus(bad);
+            assert(!Number.isNaN(sb.count), `jamais NaN pour ${String(bad)}`);
+            assert(!sb.text.includes('NaN'), `texte sans NaN pour ${String(bad)}`);
+            assert(sb.count >= 0 && sb.count <= 4, `count borné [0..4] pour ${String(bad)}`);
+          }
+          assertEq(formatPenaltyStatus(-3).count, 0, 'négatif replié sur 0');
+          assertEq(formatPenaltyStatus(99).state, 'eliminated', '>4 plafonné à éliminé');
+        });
+
+        test('HUD bandeau joueurs : rend 2 à 5 joueurs sans identifiant DOM dupliqué', () => {
+          const host = document.createElement('div');
+          for (let count = 2; count <= 5; count++) {
+            const players = Array.from({ length: count }, (_, i) => {
+              const p = createPlayerData(i, DEFAULT_NAMES[i] || `Joueur ${i + 1}`, i, null, { isBot: i === count - 1 });
+              p.penalties = i === 1 ? 3 : i === 2 ? 4 : i % 2;
+              if (i === 0) p.locks.red = true;
+              return p;
+            });
+            const html = buildPlayerStatusStripHtml(players, {
+              activePlayerIdx: 0,
+              viewingPlayerIdx: 0,
+              phase: 'ROLL',
+              phase1Done: {},
+              isMulti: false,
+              myPlayerId: 0,
+              currentTempPick: null
+            });
+            host.innerHTML = html;
+
+            const pills = host.querySelectorAll('.player-pill');
+            assertEq(pills.length, count, `exactement ${count} pastilles rendues`);
+
+            const seenIds = new Set();
+            host.querySelectorAll('[id]').forEach(el => {
+              assert(!seenIds.has(el.id), `identifiant DOM dupliqué détecté : ${el.id}`);
+              seenIds.add(el.id);
+            });
+
+            assert(html.includes('❌ 3/4'), `affichage alerte 3/4 présent pour ${count} joueurs`);
+            if (count >= 3) {
+              assert(html.includes('ÉLIMINÉ') && html.includes('data-penalty-state="eliminated"'), `état éliminé explicite présent pour ${count} joueurs`);
+            }
+            assert(html.includes('🔒'), `indicateur de clôture présent pour ${count} joueurs`);
+          }
+        });
       } finally {
         GameState.mode = savedMode;
         GameState.lockedRows = savedLocks;
@@ -8361,6 +8548,9 @@
         GameState.dice = savedDice;
         GameState.phase1Order = savedP1Order;
         GameState.phase1Done = savedP1Done;
+        GameState.phase1PendingLocks = savedP1PendingLocks;
+        GameState.phase1ClaimSeq = savedP1ClaimSeq;
+        GameState.lockArbitrationNotices = savedLockNotices;
         GameState.phase2Pick = savedP2Pick;
         GameState.activeCrossedInPhase1 = savedActiveCrossed;
         GameState.journal = savedJournal;
