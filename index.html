@@ -5669,6 +5669,152 @@
       listEl.scrollTop = listEl.scrollHeight;
     }
 
+    function formatPenaltyStatus(n) {
+      const raw = (typeof n === 'boolean' || n === null || n === '') ? NaN : Number(n);
+      const count = Number.isFinite(raw) ? Math.max(0, Math.min(4, Math.trunc(raw))) : 0;
+      if (count >= 4) {
+        return {
+          count: 4,
+          state: 'eliminated',
+          text: '❌ 4/4',
+          badgeLabel: 'ÉLIMINÉ',
+          ariaLabel: '4 coups manqués sur 4 — joueur éliminé',
+          pillClass: 'bg-rose-950/90 border-rose-500/80',
+          penaltyClass: 'bg-rose-600/35 border-rose-400/75 text-rose-100'
+        };
+      }
+      if (count === 3) {
+        return {
+          count: 3,
+          state: 'warning',
+          text: '❌ 3/4',
+          badgeLabel: 'ALERTE',
+          ariaLabel: '3 coups manqués sur 4 — alerte élimination',
+          pillClass: 'bg-amber-950/55 border-amber-400/70',
+          penaltyClass: 'bg-amber-500/25 border-amber-400/70 text-amber-200'
+        };
+      }
+      return {
+        count,
+        state: 'neutral',
+        text: `❌ ${count}/4`,
+        badgeLabel: '',
+        ariaLabel: `${count} coup${count > 1 ? 's' : ''} manqué${count > 1 ? 's' : ''} sur 4`,
+        pillClass: '',
+        penaltyClass: count > 0
+          ? 'bg-slate-800/90 border-white/15 text-rose-300'
+          : 'bg-slate-950/70 border-white/10 text-slate-300'
+      };
+    }
+
+    function buildPlayerStatusStripHtml(players, opts = {}) {
+      const list = Array.isArray(players) ? players : [];
+      const activeIdx = typeof opts.activePlayerIdx === 'number' ? opts.activePlayerIdx : GameState.activePlayerIdx;
+      const viewingIdx = typeof opts.viewingPlayerIdx === 'number' ? opts.viewingPlayerIdx : GameState.viewingPlayerIdx;
+      const phase = opts.phase || GameState.phase;
+      const phase1Done = opts.phase1Done || GameState.phase1Done || {};
+      const isMulti = typeof opts.isMulti === 'boolean' ? opts.isMulti : NetManager.isMulti();
+      const myPlayerId = typeof opts.myPlayerId === 'number' ? opts.myPlayerId : NetManager.myPlayerId;
+      const currentTempPick = opts.currentTempPick !== undefined ? opts.currentTempPick : getCurrentTempPick();
+
+      const rowDotColor = {
+        red: 'bg-red-500',
+        yellow: 'bg-yellow-400',
+        green: 'bg-green-500',
+        blue: 'bg-blue-500'
+      };
+
+      return list.map((p, idx) => {
+        const isActive = idx === activeIdx;
+        const isViewing = idx === viewingIdx;
+        const isMe = isMulti && p.id === myPlayerId;
+        const tempPick = isViewing ? currentTempPick : null;
+        const score = getTotalScore(p, tempPick);
+        const av = getPlayerAvatar(p);
+        const dispName = formatPlayerDisplayName(p, list);
+        const pen = formatPenaltyStatus(p.penalties);
+        const lockedDefs = ROW_DEFS.filter(r => p.locks && p.locks[r.key]);
+
+        let statusDot = '';
+        if (pen.state === 'eliminated') {
+          statusDot = '<span class="px-1 py-0.2 rounded text-[8px] font-extrabold uppercase tracking-wide bg-rose-500 text-white shrink-0">ÉLIMINÉ</span>';
+        } else if (isMulti && p.connected === false) {
+          statusDot = '<span class="text-[10px]" title="Déconnecté">⚠️</span>';
+        } else if (phase === 'PHASE_1') {
+          const rec = phase1Done[p.id];
+          if (rec && rec.acted) statusDot = '<span class="text-[10px]">✅</span>';
+          else if (isViewing || isMulti) statusDot = '<span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>';
+          else statusDot = '<span class="text-[10px] opacity-60">⏳</span>';
+        } else if (isActive) {
+          statusDot = '<span class="text-[10px]">🎲</span>';
+        }
+
+        const lockBadgeHtml = lockedDefs.length > 0
+          ? `<span class="inline-flex items-center gap-0.5 px-1 py-0.2 rounded bg-amber-400/20 border border-amber-400/45 text-[9px] font-bold text-amber-200" title="${lockedDefs.length} rangée${lockedDefs.length > 1 ? 's' : ''} clôturée${lockedDefs.length > 1 ? 's' : ''}">🔒${lockedDefs.map(r => `<span class="w-1.5 h-1.5 rounded-full ${rowDotColor[r.key] || 'bg-amber-300'} inline-block"></span>`).join('')}</span>`
+          : `<span class="text-[9px] font-semibold text-slate-400" title="Aucune clôture">🔒0</span>`;
+
+        const baseSurface = isViewing
+          ? (pen.state === 'eliminated'
+              ? 'bg-rose-950/90 border-rose-400 ring-1 ring-rose-400/50 shadow-lg'
+              : pen.state === 'warning'
+                ? 'bg-amber-950/70 border-amber-400 shadow-lg shadow-amber-500/20'
+                : 'bg-slate-800 border-amber-400 shadow-lg shadow-amber-500/15')
+          : (pen.pillClass || 'bg-slate-900/80 border-white/10 opacity-85 hover:opacity-100');
+
+        return `
+          <button type="button" data-pidx="${idx}" data-player-id="${p.id}" data-penalty-state="${pen.state}"
+            aria-label="${escapeHtml(dispName)} — ${score} points, ${escapeHtml(pen.ariaLabel)}"
+            class="player-pill shrink-0 flex flex-col gap-0.5 px-2 py-1 rounded-xl border transition-all text-left ${baseSurface}">
+            <div class="flex items-center gap-1 min-w-0">
+              <span class="w-5 h-5 rounded-md ${av.bg} border text-xs flex items-center justify-center leading-none shrink-0">${av.emoji}</span>
+              <span class="text-[11px] font-bold ${pen.state === 'eliminated' ? 'text-rose-200 line-through' : 'text-white'} max-w-[78px] truncate">${escapeHtml(dispName)}${isMe ? ' (Moi)' : ''}</span>
+              ${p.isBot ? '<span class="px-1 rounded text-[8px] uppercase bg-violet-400/25 text-violet-200 border border-violet-400/40 shrink-0">IA</span>' : ''}
+              ${statusDot}
+            </div>
+            <div class="flex items-center gap-1 text-[9px] leading-none">
+              <span class="font-bold text-amber-300">${score} pts</span>
+              <span class="px-1 py-0.5 rounded border font-bold ${pen.penaltyClass}" data-penalty-count="${pen.count}">${pen.state === 'warning' ? '⚠️ ' : ''}${pen.text}</span>
+              ${lockBadgeHtml}
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderPlayerStatusStrip() {
+      const strip = document.getElementById('players-strip');
+      if (!strip) return;
+      strip.innerHTML = buildPlayerStatusStripHtml(GameState.players);
+
+      strip.querySelectorAll('.player-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const idx = Number(btn.dataset.pidx);
+          if (NetManager.isMulti()) {
+            GameState.viewingPlayerIdx = idx;
+            renderAll(true);
+            return;
+          }
+          if (GameState.mode === 'MANUAL') {
+            if (GameState.phase === 'MANUAL_INPUT') {
+              GameState.viewingPlayerIdx = idx;
+              renderAll(true);
+            }
+            return;
+          }
+          if (GameState.phase === 'PHASE_1') {
+            const target = GameState.players[idx];
+            if (!GameState.phase1Done[target.id].acted) {
+              GameState.viewingPlayerIdx = idx;
+              renderAll(true);
+            }
+          } else if (GameState.phase === 'ROLL') {
+            GameState.viewingPlayerIdx = idx;
+            renderAll(true);
+          }
+        });
+      });
+    }
+
     function renderHeaderAndPlayersStrip() {
       const myPlayer = GameState.players.find(p => p.id === (NetManager.isMulti() ? NetManager.myPlayerId : 0)) || GameState.players[0];
       const headerEmojiEl = document.getElementById('header-profile-emoji');
@@ -5700,75 +5846,7 @@
         aiSpeedBtn.textContent = SetupState.aiSpeed === 'fast' ? '⚡ 2.5x' : '🤖 1x';
       }
 
-      const strip = document.getElementById('players-strip');
-      strip.innerHTML = GameState.players.map((p, idx) => {
-        const isActive = idx === GameState.activePlayerIdx;
-        const isViewing = idx === GameState.viewingPlayerIdx;
-        const isMe = NetManager.isMulti() && p.id === NetManager.myPlayerId;
-        const tempPick = isViewing ? getCurrentTempPick() : null;
-        const score = getTotalScore(p, tempPick);
-        const av = getPlayerAvatar(p);
-        const dispName = formatPlayerDisplayName(p);
-
-        let statusDot = '';
-        if (NetManager.isMulti() && p.connected === false) {
-          statusDot = '<span class="text-[10px]" title="Déconnecté">⚠️</span>';
-        } else if (GameState.phase === 'PHASE_1') {
-          const rec = GameState.phase1Done[p.id];
-          if (rec && rec.acted) statusDot = '<span class="text-[10px]">✅</span>';
-          else if (isViewing || NetManager.isMulti()) statusDot = '<span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>';
-          else statusDot = '<span class="text-[10px] opacity-60">⏳</span>';
-        } else if (isActive) {
-          statusDot = '<span class="text-[10px]">🎲</span>';
-        }
-
-        return `
-          <button type="button" data-pidx="${idx}"
-            class="player-pill shrink-0 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border transition-all ${
-              isViewing
-                ? 'bg-slate-800 border-amber-400 shadow-lg shadow-amber-500/15 scale-[1.03]'
-                : 'bg-slate-900/70 border-white/10 opacity-75 hover:opacity-100'
-            }">
-            <span class="w-6 h-6 rounded-lg ${av.bg} border text-sm flex items-center justify-center leading-none">${av.emoji}</span>
-            <div class="text-left leading-tight">
-              <div class="text-[11px] font-bold text-white max-w-[92px] truncate flex items-center gap-1">
-                <span class="truncate">${escapeHtml(dispName)}${isMe ? ' (Moi)' : ''}</span>
-                ${p.isBot ? '<span class="px-1 rounded text-[8px] uppercase bg-violet-400/25 text-violet-200 border border-violet-400/40 shrink-0">IA</span>' : ''}
-              </div>
-              <div class="text-[10px] font-bold text-amber-300">${score} pts</div>
-            </div>
-            ${statusDot}
-          </button>
-        `;
-      }).join('');
-
-      strip.querySelectorAll('.player-pill').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const idx = Number(btn.dataset.pidx);
-          if (NetManager.isMulti()) {
-            GameState.viewingPlayerIdx = idx;
-            renderAll(true);
-            return;
-          }
-          if (GameState.mode === 'MANUAL') {
-            if (GameState.phase === 'MANUAL_INPUT') {
-              GameState.viewingPlayerIdx = idx;
-              renderAll(true);
-            }
-            return;
-          }
-          if (GameState.phase === 'PHASE_1') {
-            const target = GameState.players[idx];
-            if (!GameState.phase1Done[target.id].acted) {
-              GameState.viewingPlayerIdx = idx;
-              renderAll(true);
-            }
-          } else if (GameState.phase === 'ROLL') {
-            GameState.viewingPlayerIdx = idx;
-            renderAll(true);
-          }
-        });
-      });
+      renderPlayerStatusStrip();
     }
 
     function renderManualDiceSection() {
