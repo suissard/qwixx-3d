@@ -31,8 +31,10 @@ import type {
   GameEffect,
   GameMode,
   GameState,
+  GameStateEvent,
   JournalEntry,
   JournalEntryKind,
+  LobbyPlayerSpec,
   LockCelebrationItem,
   LockedBy,
   LockedRows,
@@ -42,6 +44,7 @@ import type {
   PlayerData,
   ProfileUpdateMessage,
   RowKey,
+  SerializedGameStatePayload,
   SetupPlayerConfig,
   SetupState,
   WhiteDieKey,
@@ -68,6 +71,7 @@ export function createInitialGameState(): GameState {
   return {
     screen: 'SETUP',
     mode: 'LOCAL',
+    myPlayerId: 0,
     players: [],
     activePlayerIdx: 0,
     viewingPlayerIdx: 0,
@@ -99,6 +103,7 @@ export function createInitialGameState(): GameState {
     journalSeq: 0,
     aiSeed: 1,
     lastEffects: [],
+    lastNetEvents: [],
   };
 }
 
@@ -162,7 +167,10 @@ function transitionToPhase1(state: GameState, dice: DiceValues, effects: GameEff
 
   effects.push({
     type: 'TOAST',
-    message: `⚪ Action 1 : Dés blancs = ${whiteSum} (Pour tous)`,
+    message:
+      state.mode === 'MULTI_HOST'
+        ? `⚪ Action 1 : Dés blancs = ${whiteSum} (Tous ensemble !)`
+        : `⚪ Action 1 : Dés blancs = ${whiteSum} (Pour tous)`,
     duration: 2200,
   });
 
@@ -177,11 +185,12 @@ function transitionToPhase1(state: GameState, dice: DiceValues, effects: GameEff
     lockArbitrationNotices: {},
     localTempPick: null,
     selectedWhiteDieForP2: null,
-    viewingPlayerIdx: order[0] ?? state.activePlayerIdx,
+    viewingPlayerIdx: state.mode === 'MULTI_HOST' ? state.myPlayerId : (order[0] ?? state.activePlayerIdx),
     journal: j.journal,
     journalSeq: j.journalSeq,
     lastAnimatedKey: null,
     lastEffects: effects,
+    lastNetEvents: state.mode === 'MULTI_HOST' ? [{ kind: 'PHASE_1_START' }] : [],
   };
 }
 
@@ -195,6 +204,8 @@ function finalizePhase1State(state: GameState, effects: GameEffect[]): GameState
   let journal = state.journal;
   let journalSeq = state.journalSeq;
   const lockInfos: LockCelebrationItem[] = [];
+  const lockedNames: string[] = [];
+  const netEvents: Array<GameStateEvent | null> = [];
 
   if (state.phase1PendingLocks.length > 0) {
     const resolutions = resolveLockClaims(state.phase1PendingLocks, players, state.activePlayerIdx);
@@ -209,6 +220,7 @@ function finalizePhase1State(state: GameState, effects: GameEffect[]): GameState
       const def = ROW_DEFS.find((r) => r.key === row);
       const label = def ? def.label : row;
       const winnerName = getRowLockerName(mutableTarget, row);
+      lockedNames.push(label);
       lockInfos.push({ row, label, winnerId, winnerName });
       const j = appendJournal(journal, journalSeq, {
         kind: 'LOCK',
@@ -243,6 +255,9 @@ function finalizePhase1State(state: GameState, effects: GameEffect[]): GameState
     });
 
     effects.push({ type: 'LOCK_CELEBRATION', items: lockInfos });
+    if (state.mode === 'MULTI_HOST') {
+      netEvents.push({ kind: 'LOCK', lockedNames, lockInfos });
+    }
   }
 
   if (getLockedCount(lockedRows) >= 2) {
@@ -253,6 +268,9 @@ function finalizePhase1State(state: GameState, effects: GameEffect[]): GameState
       text: `Fin de la partie : ${reason}`,
     });
     effects.push({ type: 'VICTORY_FX' });
+    if (state.mode === 'MULTI_HOST') {
+      netEvents.push({ kind: 'VICTORY' });
+    }
     return {
       ...state,
       players,
@@ -266,6 +284,7 @@ function finalizePhase1State(state: GameState, effects: GameEffect[]): GameState
       journal: j.journal,
       journalSeq: j.journalSeq,
       lastEffects: effects,
+      lastNetEvents: netEvents,
     };
   }
 
@@ -276,6 +295,9 @@ function finalizePhase1State(state: GameState, effects: GameEffect[]): GameState
     message: `🎨 Action 2 : ${av.emoji} ${formatPlayerDisplayName(activeP, players)} (Blanc + Couleur)`,
     duration: 2000,
   });
+  if (state.mode === 'MULTI_HOST') {
+    netEvents.push({ kind: 'PHASE_2_START' });
+  }
 
   return {
     ...state,
@@ -285,7 +307,7 @@ function finalizePhase1State(state: GameState, effects: GameEffect[]): GameState
     phase1PendingLocks: [],
     lockArbitrationNotices,
     phase: 'PHASE_2',
-    viewingPlayerIdx: state.activePlayerIdx,
+    viewingPlayerIdx: state.mode === 'MULTI_HOST' ? state.myPlayerId : state.activePlayerIdx,
     phase2Pick: null,
     localTempPick: null,
     selectedWhiteDieForP2: null,
@@ -294,6 +316,7 @@ function finalizePhase1State(state: GameState, effects: GameEffect[]): GameState
     journal,
     journalSeq,
     lastEffects: effects,
+    lastNetEvents: netEvents,
   };
 }
 
@@ -366,7 +389,17 @@ export type GameAction =
       firstPlayerIdx: number;
       aiSeed: number;
     }
-  | { type: 'START_ROLL'; fromBot?: boolean }
+  | {
+      type: 'START_MULTI_HOST_GAME';
+      lobbyPeers: ReadonlyArray<LobbyPlayerSpec>;
+      firstPlayerIdx: number;
+      aiSeed: number;
+    }
+  | {
+      type: 'APPLY_REMOTE_GAME_STATE';
+      payload: SerializedGameStatePayload;
+    }
+  | { type: 'START_ROLL'; fromBot?: boolean; fromRemote?: boolean }
   | { type: 'FINISH_ROLL'; dice: Partial<DiceValues> }
   | { type: 'SET_MANUAL_DIE'; dieKey: DieKey; value: number }
   | { type: 'UNDO_MANUAL_DIE' }
@@ -379,6 +412,13 @@ export type GameAction =
   | { type: 'UNDO_PICK' }
   | { type: 'CONFIRM_PHASE_1' }
   | { type: 'CONFIRM_PHASE_2'; pickOverride?: CellPick | null; useOverride?: boolean }
+  | { type: 'HOST_PROCESS_P1_CONFIRM'; playerId: number; pick: CellPick | null }
+  | { type: 'HOST_SKIP_OFFLINE_P1' }
+  | { type: 'HOST_SET_P2_PICK'; playerId: number; pick: CellPick | null }
+  | { type: 'HOST_PROCESS_P2_CONFIRM'; playerId: number; pick: CellPick | null }
+  | { type: 'HOST_SET_PLAYER_CONNECTED'; token: string; connected: boolean }
+  | { type: 'MULTI_MARK_LOCAL_P1_ACTED' }
+  | { type: 'MULTI_CLEAR_LOCAL_TEMP_PICK' }
   | { type: 'APPLY_LOCK_LOSER_ALT'; loserId: number; row: RowKey; idx: number }
   | { type: 'SELECT_WHITE_DIE_P2'; dieKey: WhiteDieKey }
   | { type: 'SELECT_VIEWING_PLAYER'; playerIdx: number }
@@ -389,7 +429,251 @@ export type GameAction =
   | { type: 'SET_VICTORY_MODAL_OPEN'; open: boolean }
   | { type: 'RETURN_TO_SETUP' };
 
+function isMultiMode(mode: GameMode): boolean {
+  return mode === 'MULTI_HOST' || mode === 'MULTI_GUEST';
+}
+
+function validateHostP2Pick(state: GameState, player: PlayerData, pick: CellPick): boolean {
+  const rowDef = ROW_DEFS.find((r) => r.key === pick.row);
+  if (!rowDef) return false;
+  if (pick.idx < 0 || pick.idx >= rowDef.numbers.length) return false;
+  const cVal = state.dice[pick.row];
+  const sum1 = state.dice.white1 + cVal;
+  const sum2 = state.dice.white2 + cVal;
+  const targetNum = rowDef.numbers[pick.idx];
+  return (
+    (targetNum === sum1 || targetNum === sum2) &&
+    canCrossCell(player, pick.row, pick.idx, state.lockedRows)
+  );
+}
+
+function resolvePhase2Turn(
+  state: GameState,
+  pick: CellPick | null,
+  rejectIllegalNonNullPick: boolean,
+): GameState {
+  if (state.phase !== 'PHASE_2') return state;
+  const players = state.players.map(clonePlayerData);
+  const activePlayer = players[state.activePlayerIdx];
+  if (!activePlayer) return state;
+  const lockedRows: LockedRows = { ...state.lockedRows };
+  const lockedBy: LockedBy = normalizeLockedBy(state.lockedBy);
+  let journal = state.journal;
+  let journalSeq = state.journalSeq;
+  const effects: GameEffect[] = [];
+  const netEvents: Array<GameStateEvent | null> = [];
+
+  let validPick: CellPick | null = null;
+  if (pick && pick.row && typeof pick.idx === 'number') {
+    const rowDef = ROW_DEFS.find((r) => r.key === pick.row);
+    const cVal = state.dice[pick.row];
+    const sum1 = state.dice.white1 + cVal;
+    const sum2 = state.dice.white2 + cVal;
+    const targetNum = rowDef ? rowDef.numbers[pick.idx] : -1;
+    const canCross =
+      state.mode === 'MANUAL'
+        ? canManualCrossCell({ lockedRows, lockedBy }, activePlayer, pick.row, pick.idx)
+        : canCrossCell(activePlayer, pick.row, pick.idx, lockedRows);
+
+    if (rowDef && (targetNum === sum1 || targetNum === sum2) && canCross) {
+      validPick = pick;
+    } else if (rejectIllegalNonNullPick) {
+      return { ...state, lastEffects: [], lastNetEvents: [] };
+    } else if (
+      state.mode === 'MANUAL' &&
+      lockedRows[pick.row] &&
+      lockedBy[pick.row] !== activePlayer.id
+    ) {
+      const attempt = attemptManualCross(
+        {
+          players,
+          activePlayerIdx: state.activePlayerIdx,
+          phase: state.phase,
+          dice: state.dice,
+          lockedRows,
+          lockedBy,
+        },
+        activePlayer.id,
+        pick.row,
+        pick.idx,
+      );
+      if (!attempt.ok) {
+        return {
+          ...state,
+          manualRefusalMessage: attempt.message,
+          phase2Pick: null,
+          lastEffects: [
+            { type: 'SOUND', name: 'penalty' },
+            { type: 'TOAST', message: `⚠️ ${attempt.message}`, duration: 2800 },
+          ],
+          lastNetEvents: [],
+        };
+      }
+    }
+  }
+
+  if (validPick) {
+    const { row, idx } = validPick;
+    activePlayer.rows[row].push(idx);
+    activePlayer.rows[row].sort((a, b) => a - b);
+    let lockInfo: LockCelebrationItem | null = null;
+    const def = ROW_DEFS.find((r) => r.key === row);
+    if (idx === 10) {
+      applyRowLockInPlace({ players, lockedRows, lockedBy }, row, activePlayer.id);
+      const newlyLockedName = def ? def.label : row;
+      const winnerName = formatPlayerDisplayName(activePlayer, players);
+      lockInfo = { row, label: newlyLockedName, winnerId: activePlayer.id, winnerName };
+    }
+    if (def) {
+      const j1 = appendJournal(journal, journalSeq, {
+        kind: 'CROSS',
+        playerId: activePlayer.id,
+        text: `coche ${def.numbers[idx]} (${def.label})`,
+      });
+      journal = j1.journal;
+      journalSeq = j1.journalSeq;
+    }
+    if (lockInfo) {
+      const j2 = appendJournal(journal, journalSeq, {
+        kind: 'LOCK',
+        playerId: null,
+        text: `🔒 Ligne ${lockInfo.label.toLowerCase()} clôturée par ${lockInfo.winnerName}`,
+      });
+      journal = j2.journal;
+      journalSeq = j2.journalSeq;
+      effects.push({ type: 'LOCK_CELEBRATION', items: [lockInfo] });
+      if (state.mode === 'MULTI_HOST') {
+        netEvents.push({
+          kind: 'LOCK',
+          lockedNames: [lockInfo.label],
+          lockInfos: [lockInfo],
+        });
+      }
+
+      if (getLockedCount(lockedRows) >= 2) {
+        const reason = '2 rangées clôturées !';
+        const j3 = appendJournal(journal, journalSeq, {
+          kind: 'VICTORY',
+          playerId: null,
+          text: `Fin de la partie : ${reason}`,
+        });
+        effects.push({ type: 'VICTORY_FX' });
+        if (state.mode === 'MULTI_HOST') {
+          netEvents.push({ kind: 'VICTORY' });
+        }
+        return {
+          ...state,
+          players,
+          lockedRows,
+          lockedBy,
+          phase2Pick: null,
+          localTempPick: null,
+          phase: 'GAME_OVER',
+          victoryReason: reason,
+          victoryModalOpen: true,
+          journal: j3.journal,
+          journalSeq: j3.journalSeq,
+          lastEffects: effects,
+          lastNetEvents: netEvents,
+        };
+      }
+    }
+  } else if (!state.activeCrossedInPhase1) {
+    activePlayer.penalties += 1;
+    effects.push({ type: 'SOUND', name: 'penalty' });
+    effects.push({ type: 'VIBRATE', pattern: [60, 40, 80] });
+    effects.push({ type: 'PENALTY_SHAKE' });
+
+    const j1 = appendJournal(journal, journalSeq, {
+      kind: 'PENALTY',
+      playerId: activePlayer.id,
+      text: 'prend un coup manqué (-5 pts)',
+    });
+    journal = j1.journal;
+    journalSeq = j1.journalSeq;
+
+    if (state.mode === 'MULTI_HOST') {
+      const av = getPlayerAvatar(activePlayer);
+      netEvents.push({
+        kind: 'PENALTY',
+        actorName: `${av.emoji} ${formatPlayerDisplayName(activePlayer, players)}`,
+      });
+    }
+
+    if (activePlayer.penalties >= 4) {
+      const reason = `${formatPlayerDisplayName(activePlayer, players)} a atteint 4 coups manqués !`;
+      const j2 = appendJournal(journal, journalSeq, {
+        kind: 'VICTORY',
+        playerId: null,
+        text: `Fin de la partie : ${reason}`,
+      });
+      effects.push({ type: 'VICTORY_FX' });
+      if (state.mode === 'MULTI_HOST') {
+        netEvents.push({ kind: 'VICTORY' });
+      }
+      return {
+        ...state,
+        players,
+        lockedRows,
+        lockedBy,
+        phase2Pick: null,
+        localTempPick: null,
+        phase: 'GAME_OVER',
+        victoryReason: reason,
+        victoryModalOpen: true,
+        journal: j2.journal,
+        journalSeq: j2.journalSeq,
+        lastEffects: effects,
+        lastNetEvents: netEvents,
+      };
+    }
+  }
+
+  const nextActiveIdx = (state.activePlayerIdx + 1) % players.length;
+  const nextP = players[nextActiveIdx];
+  const nextAv = getPlayerAvatar(nextP);
+  effects.push({ type: 'SOUND', name: 'next' });
+  effects.push({
+    type: 'TOAST',
+    message: `${state.mode === 'MANUAL' ? '📝' : '🎲'} Au tour de ${nextAv.emoji} ${formatPlayerDisplayName(nextP, players)} !`,
+    duration: 1800,
+  });
+  if (state.mode === 'MULTI_HOST') {
+    netEvents.push({ kind: 'NEXT_TURN' });
+  }
+
+  return {
+    ...state,
+    players,
+    lockedRows,
+    lockedBy,
+    activePlayerIdx: nextActiveIdx,
+    viewingPlayerIdx: state.mode === 'MULTI_HOST' ? state.myPlayerId : nextActiveIdx,
+    phase: state.mode === 'MANUAL' ? 'MANUAL_INPUT' : 'ROLL',
+    activeCrossedInPhase1: false,
+    phase2Pick: null,
+    localTempPick: null,
+    selectedWhiteDieForP2: null,
+    manualDiceDraft: createEmptyManualDiceDraft(),
+    manualDiceError: '',
+    manualEditHistory: [],
+    manualTurnSnapshot: null,
+    manualRefusalMessage: '',
+    lockArbitrationNotices: {},
+    lastAnimatedKey: null,
+    journal,
+    journalSeq,
+    lastEffects: effects,
+    lastNetEvents: netEvents,
+  };
+}
+
 export function gameReducer(state: GameState, action: GameAction): GameState {
+  const cleanState = state.lastNetEvents.length > 0 ? { ...state, lastNetEvents: [] } : state;
+  return reduceGameAction(cleanState, action);
+}
+
+function reduceGameAction(state: GameState, action: GameAction): GameState {
   switch (action.type) {
     case 'START_GAME': {
       const isManual = action.mode === 'MANUAL';
@@ -442,15 +726,225 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       };
     }
 
+    case 'START_MULTI_HOST_GAME': {
+      const players: PlayerData[] = action.lobbyPeers.map((lp, idx) =>
+        createPlayerData(idx, lp.name, lp.avatarIdx, lp.token, {
+          emoji: lp.emoji,
+          isBot: Boolean(lp.isBot),
+          botLevel: lp.botLevel || 'medium',
+        }),
+      );
+      players.forEach((p, idx) => {
+        p.connected = action.lobbyPeers[idx]?.connected !== false;
+      });
+      if (players.length < 2) return state;
+
+      const safeFirst =
+        ((action.firstPlayerIdx % players.length) + players.length) % players.length;
+      const firstPlayer = players[safeFirst];
+      const av = getPlayerAvatar(firstPlayer);
+      const firstDisp = formatPlayerDisplayName(firstPlayer, players);
+
+      const j = appendJournal([], 0, {
+        kind: 'START',
+        playerId: firstPlayer ? firstPlayer.id : null,
+        text: 'commence la partie !',
+      });
+
+      return {
+        ...createInitialGameState(),
+        screen: 'GAME',
+        mode: 'MULTI_HOST',
+        myPlayerId: 0,
+        players,
+        activePlayerIdx: safeFirst,
+        viewingPlayerIdx: 0,
+        phase: 'ROLL',
+        journal: j.journal,
+        journalSeq: j.journalSeq,
+        aiSeed: action.aiSeed || 1,
+        lastEffects: [
+          {
+            type: 'TOAST',
+            message: `🎲 Tirage au sort : ${av.emoji} ${firstDisp} commence !`,
+            duration: 2600,
+          },
+        ],
+        lastNetEvents: [{ kind: 'GAME_START', firstName: `${av.emoji} ${firstDisp}` }],
+      };
+    }
+
+    case 'APPLY_REMOTE_GAME_STATE': {
+      const msg = action.payload;
+      const wasSetup = state.screen !== 'GAME';
+      const prevPhase = state.phase;
+      const phaseChanged = prevPhase !== msg.phase;
+      const players: PlayerData[] = (msg.players || []).map((p) => ({
+        id: p.id,
+        name: p.name,
+        emoji: p.emoji,
+        avatarIdx: p.avatarIdx,
+        isBot: Boolean(p.isBot),
+        botLevel: p.botLevel || 'medium',
+        token: null,
+        connected: p.connected !== false,
+        rows: {
+          red: [...(p.rows?.red || [])],
+          yellow: [...(p.rows?.yellow || [])],
+          green: [...(p.rows?.green || [])],
+          blue: [...(p.rows?.blue || [])],
+        },
+        locks: {
+          red: Boolean(p.locks?.red),
+          yellow: Boolean(p.locks?.yellow),
+          green: Boolean(p.locks?.green),
+          blue: Boolean(p.locks?.blue),
+        },
+        penalties: Number(p.penalties) || 0,
+      }));
+
+      const myId = typeof msg.myPlayerId === 'number' ? msg.myPlayerId : state.myPlayerId;
+      const phase1Done = clonePhase1Done(msg.phase1Done || {});
+      const lockArbitrationNotices: Record<number, LockLoserFeedback> = {};
+      if (msg.lockArbitrationNotices && typeof msg.lockArbitrationNotices === 'object') {
+        for (const [k, v] of Object.entries(msg.lockArbitrationNotices)) {
+          if (v) {
+            lockArbitrationNotices[Number(k)] = {
+              ...v,
+              remainingMoves: Array.isArray(v.remainingMoves)
+                ? v.remainingMoves.map((m) => ({ ...m }))
+                : [],
+            };
+          }
+        }
+      }
+
+      const effects: GameEffect[] = [];
+      let victoryModalOpen = state.victoryModalOpen;
+      const ev = msg.event;
+      if (ev && typeof ev === 'object' && 'kind' in ev) {
+        if (ev.kind === 'GAME_START') {
+          victoryModalOpen = false;
+          effects.push({
+            type: 'TOAST',
+            message: `🎲 Tirage au sort : ${ev.firstName} commence !`,
+            duration: 2600,
+          });
+        } else if (ev.kind === 'PHASE_1_START') {
+          const whiteSum = msg.dice.white1 + msg.dice.white2;
+          effects.push({
+            type: 'TOAST',
+            message: `⚪ Action 1 : Dés blancs = ${whiteSum} (Tous ensemble !)`,
+            duration: 2200,
+          });
+        } else if (ev.kind === 'LOCK') {
+          const items: LockCelebrationItem[] = Array.isArray(ev.lockInfos)
+            ? ev.lockInfos
+            : (ev.lockedNames || []).map((label) => ({
+                row: 'red',
+                label,
+                winnerId: -1,
+                winnerName: '',
+              }));
+          effects.push({ type: 'LOCK_CELEBRATION', items });
+        } else if (ev.kind === 'PHASE_2_START') {
+          const ap = players[msg.activePlayerIdx];
+          if (ap) {
+            const av = getPlayerAvatar(ap);
+            effects.push({
+              type: 'TOAST',
+              message: `🎨 Action 2 : ${av.emoji} ${formatPlayerDisplayName(ap, players)} (Blanc + Couleur)`,
+              duration: 2000,
+            });
+          }
+        } else if (ev.kind === 'PENALTY') {
+          effects.push({ type: 'SOUND', name: 'penalty' });
+          effects.push({ type: 'VIBRATE', pattern: [50, 35, 70] });
+          effects.push({
+            type: 'TOAST',
+            message: `😬 ${ev.actorName} prend un coup manqué (-5 pts) !`,
+            duration: 2000,
+          });
+        } else if (ev.kind === 'NEXT_TURN') {
+          effects.push({ type: 'SOUND', name: 'next' });
+          const np = players[msg.activePlayerIdx];
+          if (np) {
+            const av = getPlayerAvatar(np);
+            effects.push({
+              type: 'TOAST',
+              message: `🎲 Au tour de ${av.emoji} ${formatPlayerDisplayName(np, players)} !`,
+              duration: 1800,
+            });
+          }
+        } else if (ev.kind === 'VICTORY') {
+          victoryModalOpen = true;
+          effects.push({ type: 'VICTORY_FX' });
+        }
+      } else if (msg.phase === 'GAME_OVER' && prevPhase !== 'GAME_OVER') {
+        victoryModalOpen = true;
+      }
+
+      let nextViewingIdx = state.viewingPlayerIdx;
+      if (wasSetup) {
+        nextViewingIdx = myId;
+      } else if (
+        phaseChanged &&
+        (msg.phase === 'PHASE_1' || msg.phase === 'PHASE_2' || msg.phase === 'ROLL')
+      ) {
+        nextViewingIdx = myId;
+      }
+      if (nextViewingIdx < 0 || nextViewingIdx >= players.length) {
+        nextViewingIdx = Math.max(0, Math.min(myId, players.length - 1));
+      }
+
+      const journal = Array.isArray(msg.journal)
+        ? msg.journal.map((entry) => ({ ...entry }))
+        : state.journal;
+
+      return {
+        ...state,
+        screen: 'GAME',
+        mode: 'MULTI_GUEST',
+        myPlayerId: myId,
+        players,
+        activePlayerIdx: msg.activePlayerIdx,
+        viewingPlayerIdx: nextViewingIdx,
+        phase: msg.phase,
+        dice: { ...msg.dice },
+        lockedRows: msg.lockedRows
+          ? { ...msg.lockedRows }
+          : { red: false, yellow: false, green: false, blue: false },
+        lockedBy: normalizeLockedBy(msg.lockedBy),
+        lockArbitrationNotices,
+        phase1Done,
+        activeCrossedInPhase1: Boolean(msg.activeCrossedInPhase1),
+        phase2Pick: msg.phase2Pick ? { ...msg.phase2Pick } : null,
+        localTempPick: phaseChanged || wasSetup ? null : state.localTempPick,
+        selectedWhiteDieForP2: phaseChanged || wasSetup ? null : state.selectedWhiteDieForP2,
+        lastAnimatedKey: phaseChanged || wasSetup ? null : state.lastAnimatedKey,
+        victoryReason: msg.victoryReason || '',
+        victoryModalOpen,
+        journal,
+        journalSeq: Math.max(state.journalSeq, journal.length),
+        lastEffects: effects,
+        lastNetEvents: [],
+      };
+    }
+
     case 'START_ROLL': {
       if (state.phase !== 'ROLL') return state;
       const activeP = state.players[state.activePlayerIdx];
       if (!activeP) return state;
-      if (!action.fromBot && activeP.isBot) return state;
+      if (state.mode === 'MULTI_GUEST') return state;
+      if (state.mode === 'MULTI_HOST' && !action.fromRemote && !action.fromBot) {
+        if (activeP.id !== state.myPlayerId) return state;
+      }
+      if (!action.fromBot && !action.fromRemote && activeP.isBot) return state;
       return {
         ...state,
         phase: 'ROLLING',
         lastEffects: [],
+        lastNetEvents: state.mode === 'MULTI_HOST' ? [{ kind: 'ROLL_START' }] : [],
       };
     }
 
@@ -618,6 +1112,38 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
 
       const clearRefusal = state.mode === 'MANUAL' ? '' : state.manualRefusalMessage;
 
+      if (isMultiMode(state.mode)) {
+        if (
+          state.localTempPick &&
+          state.localTempPick.row === action.row &&
+          state.localTempPick.idx === action.idx
+        ) {
+          const isHostP2 = state.mode === 'MULTI_HOST' && state.phase === 'PHASE_2';
+          return {
+            ...state,
+            localTempPick: null,
+            phase2Pick: isHostP2 ? null : state.phase2Pick,
+            lastAnimatedKey: null,
+            lastEffects: [{ type: 'SOUND', name: 'undo' }],
+            lastNetEvents: isHostP2 ? [null] : [],
+          };
+        }
+        const pick: CellPick = { row: action.row, idx: action.idx };
+        const combo = getRowCrossCount(player, action.row, pick);
+        const isHostP2 = state.mode === 'MULTI_HOST' && state.phase === 'PHASE_2';
+        return {
+          ...state,
+          localTempPick: pick,
+          phase2Pick: isHostP2 ? pick : state.phase2Pick,
+          lastAnimatedKey: `${player.id}:${action.row}:${action.idx}`,
+          lastEffects: [
+            { type: 'SOUND', name: 'cross', combo },
+            { type: 'VIBRATE', pattern: action.idx === 10 ? [25, 30, 45] : 22 },
+          ],
+          lastNetEvents: isHostP2 ? [null] : [],
+        };
+      }
+
       if (state.phase === 'PHASE_1') {
         const phase1Done = clonePhase1Done(state.phase1Done);
         const rec = phase1Done[player.id];
@@ -701,6 +1227,17 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     }
 
     case 'UNDO_PICK': {
+      if (isMultiMode(state.mode)) {
+        const isHostP2 = state.mode === 'MULTI_HOST' && state.phase === 'PHASE_2';
+        return {
+          ...state,
+          localTempPick: null,
+          phase2Pick: isHostP2 ? null : state.phase2Pick,
+          lastAnimatedKey: null,
+          lastEffects: [{ type: 'SOUND', name: 'undo' }],
+          lastNetEvents: isHostP2 ? [null] : [],
+        };
+      }
       if (state.phase === 'PHASE_1') {
         const player = state.players[state.viewingPlayerIdx];
         if (!player) return state;
@@ -857,189 +1394,166 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     }
 
     case 'CONFIRM_PHASE_2': {
-      if (state.phase !== 'PHASE_2') return state;
       const pick = action.useOverride ? (action.pickOverride ?? null) : state.phase2Pick;
+      return resolvePhase2Turn(state, pick, false);
+    }
+
+    case 'HOST_PROCESS_P1_CONFIRM': {
+      if (state.mode !== 'MULTI_HOST' || state.phase !== 'PHASE_1') return state;
       const players = state.players.map(clonePlayerData);
-      const activePlayer = players[state.activePlayerIdx];
-      if (!activePlayer) return state;
-      const lockedRows: LockedRows = { ...state.lockedRows };
-      const lockedBy: LockedBy = normalizeLockedBy(state.lockedBy);
+      const player = players.find((p) => p.id === action.playerId);
+      if (!player) return state;
+      const phase1Done = clonePhase1Done(state.phase1Done);
+      const rec = phase1Done[action.playerId];
+      if (!rec || rec.acted) return state;
+
+      const phase1PendingLocks = [...state.phase1PendingLocks];
+      let phase1ClaimSeq = state.phase1ClaimSeq;
+      let activeCrossedInPhase1 = state.activeCrossedInPhase1;
       let journal = state.journal;
       let journalSeq = state.journalSeq;
-      const effects: GameEffect[] = [];
 
-      let validPick: CellPick | null = null;
-      if (pick && pick.row && typeof pick.idx === 'number') {
-        const rowDef = ROW_DEFS.find((r) => r.key === pick.row);
-        const cVal = state.dice[pick.row];
-        const sum1 = state.dice.white1 + cVal;
-        const sum2 = state.dice.white2 + cVal;
-        const targetNum = rowDef ? rowDef.numbers[pick.idx] : -1;
-        const canCross =
-          state.mode === 'MANUAL'
-            ? canManualCrossCell({ lockedRows, lockedBy }, activePlayer, pick.row, pick.idx)
-            : canCrossCell(activePlayer, pick.row, pick.idx, lockedRows);
-
-        if (rowDef && (targetNum === sum1 || targetNum === sum2) && canCross) {
-          validPick = pick;
-        } else if (
-          state.mode === 'MANUAL' &&
-          lockedRows[pick.row] &&
-          lockedBy[pick.row] !== activePlayer.id
-        ) {
-          const attempt = attemptManualCross(
-            {
-              players,
-              activePlayerIdx: state.activePlayerIdx,
-              phase: state.phase,
-              dice: state.dice,
-              lockedRows,
-              lockedBy,
-            },
-            activePlayer.id,
-            pick.row,
-            pick.idx,
-          );
-          if (!attempt.ok) {
-            return {
-              ...state,
-              manualRefusalMessage: attempt.message,
-              phase2Pick: null,
-              lastEffects: [
-                { type: 'SOUND', name: 'penalty' },
-                { type: 'TOAST', message: `⚠️ ${attempt.message}`, duration: 2800 },
-              ],
-            };
-          }
+      if (action.pick !== null) {
+        const { row, idx } = action.pick;
+        const whiteSum = state.dice.white1 + state.dice.white2;
+        const rowDef = ROW_DEFS.find((r) => r.key === row);
+        const isLegal = Boolean(
+          rowDef &&
+            idx >= 0 &&
+            idx < rowDef.numbers.length &&
+            rowDef.numbers[idx] === whiteSum &&
+            canCrossCell(player, row, idx, state.lockedRows),
+        );
+        if (!isLegal) {
+          // Coup illégal proposé : refus autoritaire sans rien modifier
+          return state;
         }
-      }
-
-      if (validPick) {
-        const { row, idx } = validPick;
-        activePlayer.rows[row].push(idx);
-        activePlayer.rows[row].sort((a, b) => a - b);
-        let lockInfo: LockCelebrationItem | null = null;
-        const def = ROW_DEFS.find((r) => r.key === row);
+        player.rows[row].push(idx);
+        player.rows[row].sort((a, b) => a - b);
         if (idx === 10) {
-          applyRowLockInPlace({ players, lockedRows, lockedBy }, row, activePlayer.id);
-          const newlyLockedName = def ? def.label : row;
-          const winnerName = formatPlayerDisplayName(activePlayer, players);
-          lockInfo = { row, label: newlyLockedName, winnerId: activePlayer.id, winnerName };
-        }
-        if (def) {
-          const j1 = appendJournal(journal, journalSeq, {
-            kind: 'CROSS',
-            playerId: activePlayer.id,
-            text: `coche ${def.numbers[idx]} (${def.label})`,
+          phase1PendingLocks.push({
+            row,
+            playerId: player.id,
+            seq: ++phase1ClaimSeq,
           });
-          journal = j1.journal;
-          journalSeq = j1.journalSeq;
         }
-        if (lockInfo) {
-          const j2 = appendJournal(journal, journalSeq, {
-            kind: 'LOCK',
-            playerId: null,
-            text: `🔒 Ligne ${lockInfo.label.toLowerCase()} clôturée par ${lockInfo.winnerName}`,
-          });
-          journal = j2.journal;
-          journalSeq = j2.journalSeq;
-          effects.push({ type: 'LOCK_CELEBRATION', items: [lockInfo] });
-
-          if (getLockedCount(lockedRows) >= 2) {
-            const reason = '2 rangées clôturées !';
-            const j3 = appendJournal(journal, journalSeq, {
-              kind: 'VICTORY',
-              playerId: null,
-              text: `Fin de la partie : ${reason}`,
-            });
-            effects.push({ type: 'VICTORY_FX' });
-            return {
-              ...state,
-              players,
-              lockedRows,
-              lockedBy,
-              phase2Pick: null,
-              localTempPick: null,
-              phase: 'GAME_OVER',
-              victoryReason: reason,
-              victoryModalOpen: true,
-              journal: j3.journal,
-              journalSeq: j3.journalSeq,
-              lastEffects: effects,
-            };
-          }
-        }
-      } else if (!state.activeCrossedInPhase1) {
-        activePlayer.penalties += 1;
-        effects.push({ type: 'SOUND', name: 'penalty' });
-        effects.push({ type: 'VIBRATE', pattern: [60, 40, 80] });
-        effects.push({ type: 'PENALTY_SHAKE' });
-
-        const j1 = appendJournal(journal, journalSeq, {
-          kind: 'PENALTY',
-          playerId: activePlayer.id,
-          text: 'prend un coup manqué (-5 pts)',
+        const j = appendJournal(journal, journalSeq, {
+          kind: 'CROSS',
+          playerId: player.id,
+          text: `coche ${rowDef!.numbers[idx]} (${rowDef!.label})`,
         });
-        journal = j1.journal;
-        journalSeq = j1.journalSeq;
-
-        if (activePlayer.penalties >= 4) {
-          const reason = `${formatPlayerDisplayName(activePlayer, players)} a atteint 4 coups manqués !`;
-          const j2 = appendJournal(journal, journalSeq, {
-            kind: 'VICTORY',
-            playerId: null,
-            text: `Fin de la partie : ${reason}`,
-          });
-          effects.push({ type: 'VICTORY_FX' });
-          return {
-            ...state,
-            players,
-            lockedRows,
-            lockedBy,
-            phase2Pick: null,
-            localTempPick: null,
-            phase: 'GAME_OVER',
-            victoryReason: reason,
-            victoryModalOpen: true,
-            journal: j2.journal,
-            journalSeq: j2.journalSeq,
-            lastEffects: effects,
-          };
+        journal = j.journal;
+        journalSeq = j.journalSeq;
+        if (player.id === players[state.activePlayerIdx].id) {
+          activeCrossedInPhase1 = true;
         }
       }
 
-      const nextActiveIdx = (state.activePlayerIdx + 1) % players.length;
-      const nextP = players[nextActiveIdx];
-      const nextAv = getPlayerAvatar(nextP);
-      effects.push({ type: 'SOUND', name: 'next' });
-      effects.push({
-        type: 'TOAST',
-        message: `${state.mode === 'MANUAL' ? '📝' : '🎲'} Au tour de ${nextAv.emoji} ${formatPlayerDisplayName(nextP, players)} !`,
-        duration: 1800,
-      });
+      rec.acted = true;
+      rec.pick = null;
 
+      const clearHostTemp = action.playerId === state.myPlayerId;
+      const intermediate: GameState = {
+        ...state,
+        players,
+        phase1Done,
+        phase1PendingLocks,
+        phase1ClaimSeq,
+        activeCrossedInPhase1,
+        localTempPick: clearHostTemp ? null : state.localTempPick,
+        journal,
+        journalSeq,
+        lastEffects: clearHostTemp ? [{ type: 'SOUND', name: 'next' }] : [],
+        lastNetEvents: [null],
+      };
+
+      const allActed = players.every((p) => phase1Done[p.id] && phase1Done[p.id].acted);
+      if (allActed) {
+        return finalizePhase1State(intermediate, [...intermediate.lastEffects]);
+      }
+      return intermediate;
+    }
+
+    case 'HOST_SKIP_OFFLINE_P1': {
+      if (state.mode !== 'MULTI_HOST' || state.phase !== 'PHASE_1') return state;
+      const phase1Done = clonePhase1Done(state.phase1Done);
+      let changed = false;
+      state.players.forEach((p) => {
+        if (p.connected === false && phase1Done[p.id] && !phase1Done[p.id].acted) {
+          phase1Done[p.id].acted = true;
+          changed = true;
+        }
+      });
+      if (!changed) return state;
+      const intermediate: GameState = {
+        ...state,
+        phase1Done,
+        lastEffects: [],
+        lastNetEvents: [null],
+      };
+      const allActed = state.players.every((p) => phase1Done[p.id] && phase1Done[p.id].acted);
+      if (allActed) {
+        return finalizePhase1State(intermediate, []);
+      }
+      return intermediate;
+    }
+
+    case 'HOST_SET_P2_PICK': {
+      if (state.mode !== 'MULTI_HOST' || state.phase !== 'PHASE_2') return state;
+      const activeP = state.players[state.activePlayerIdx];
+      if (!activeP || activeP.id !== action.playerId) return state;
+      if (action.pick !== null && !validateHostP2Pick(state, activeP, action.pick)) {
+        return state;
+      }
+      return {
+        ...state,
+        phase2Pick: action.pick ? { ...action.pick } : null,
+        lastEffects: [],
+        lastNetEvents: [null],
+      };
+    }
+
+    case 'HOST_PROCESS_P2_CONFIRM': {
+      if (state.mode !== 'MULTI_HOST' || state.phase !== 'PHASE_2') return state;
+      const activeP = state.players[state.activePlayerIdx];
+      if (!activeP || activeP.id !== action.playerId) return state;
+      return resolvePhase2Turn(state, action.pick, true);
+    }
+
+    case 'HOST_SET_PLAYER_CONNECTED': {
+      if (state.mode !== 'MULTI_HOST') return state;
+      const idx = state.players.findIndex((p) => p.token === action.token);
+      if (idx === -1) return state;
+      const players = state.players.map((p, i) =>
+        i === idx ? { ...p, connected: action.connected } : p,
+      );
       return {
         ...state,
         players,
-        lockedRows,
-        lockedBy,
-        activePlayerIdx: nextActiveIdx,
-        viewingPlayerIdx: nextActiveIdx,
-        phase: state.mode === 'MANUAL' ? 'MANUAL_INPUT' : 'ROLL',
-        activeCrossedInPhase1: false,
-        phase2Pick: null,
+        lastEffects: [],
+        lastNetEvents: [null],
+      };
+    }
+
+    case 'MULTI_MARK_LOCAL_P1_ACTED': {
+      if (state.mode !== 'MULTI_GUEST' || state.phase !== 'PHASE_1') return state;
+      const phase1Done = clonePhase1Done(state.phase1Done);
+      if (phase1Done[state.myPlayerId]) {
+        phase1Done[state.myPlayerId].acted = true;
+      }
+      return {
+        ...state,
+        phase1Done,
         localTempPick: null,
-        selectedWhiteDieForP2: null,
-        manualDiceDraft: createEmptyManualDiceDraft(),
-        manualDiceError: '',
-        manualEditHistory: [],
-        manualTurnSnapshot: null,
-        manualRefusalMessage: '',
-        lockArbitrationNotices: {},
-        lastAnimatedKey: null,
-        journal,
-        journalSeq,
-        lastEffects: effects,
+        lastEffects: [{ type: 'SOUND', name: 'next' }],
+      };
+    }
+
+    case 'MULTI_CLEAR_LOCAL_TEMP_PICK': {
+      return {
+        ...state,
+        localTempPick: null,
+        lastEffects: [],
       };
     }
 
@@ -1098,6 +1612,11 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         journalSeq = j2.journalSeq;
         effects.push({ type: 'LOCK_CELEBRATION', items: [lockInfo] });
 
+        const netEvents: Array<GameStateEvent | null> =
+          state.mode === 'MULTI_HOST'
+            ? [{ kind: 'LOCK', lockedNames: [lockInfo.label], lockInfos: [lockInfo] }]
+            : [];
+
         if (getLockedCount(lockedRows) >= 2) {
           const reason = '2 rangées clôturées !';
           const j3 = appendJournal(journal, journalSeq, {
@@ -1106,6 +1625,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
             text: `Fin de la partie : ${reason}`,
           });
           effects.push({ type: 'VICTORY_FX' });
+          if (state.mode === 'MULTI_HOST') netEvents.push({ kind: 'VICTORY' });
           return {
             ...state,
             players,
@@ -1118,8 +1638,21 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
             journal: j3.journal,
             journalSeq: j3.journalSeq,
             lastEffects: effects,
+            lastNetEvents: netEvents,
           };
         }
+
+        return {
+          ...state,
+          players,
+          lockedRows,
+          lockedBy,
+          lockArbitrationNotices: nextNotices,
+          journal,
+          journalSeq,
+          lastEffects: effects,
+          lastNetEvents: netEvents,
+        };
       }
 
       return {
@@ -1131,6 +1664,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         journal,
         journalSeq,
         lastEffects: effects,
+        lastNetEvents: state.mode === 'MULTI_HOST' ? [null] : [],
       };
     }
 
@@ -1146,6 +1680,9 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     case 'SELECT_VIEWING_PLAYER': {
       const idx = action.playerIdx;
       if (idx < 0 || idx >= state.players.length) return state;
+      if (isMultiMode(state.mode)) {
+        return { ...state, viewingPlayerIdx: idx, lastEffects: [] };
+      }
       if (state.mode === 'MANUAL') {
         if (state.phase === 'MANUAL_INPUT') {
           return { ...state, viewingPlayerIdx: idx, lastEffects: [] };
