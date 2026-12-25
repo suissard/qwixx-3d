@@ -11,7 +11,9 @@ export interface GameHeaderProps {
   isMultiGuest?: boolean;
   netTransport?: NetTransport;
   roomCode?: string;
+  journalCount?: number;
   onToggleAiSpeed: () => void;
+  onOpenJournal: () => void;
   onOpenProfile: () => void;
   onToggleSound: () => void;
   onOpenRules: () => void;
@@ -28,14 +30,16 @@ export function GameHeader({
   isMultiGuest = false,
   netTransport = 'NONE',
   roomCode = '',
+  journalCount = 0,
   onToggleAiSpeed,
+  onOpenJournal,
   onOpenProfile,
   onToggleSound,
   onOpenRules,
   onRequestRestart,
 }: GameHeaderProps) {
   return (
-    <header className="flex flex-wrap items-center justify-between gap-1.5 safe-header-pad pb-1">
+    <header className="shrink-0 flex flex-wrap items-center justify-between gap-1.5 safe-header-pad pb-1">
       <div className="flex items-center gap-1.5 sm:gap-2">
         <span className="font-display font-bold text-xl bg-gradient-to-r from-red-400 via-amber-300 to-blue-400 bg-clip-text text-transparent">
           Qwixx
@@ -73,11 +77,26 @@ export function GameHeader({
           </button>
         )}
         <button
+          id="btn-open-journal"
+          type="button"
+          title="Historique de la partie"
+          onClick={onOpenJournal}
+          className="btn-3d px-2 sm:px-2.5 h-8 sm:h-9 rounded-xl bg-slate-800/90 border border-white/15 flex items-center justify-center text-[11px] sm:text-xs font-bold text-slate-100 gap-1"
+        >
+          <span>📜</span>
+          <span>Historique</span>
+          {journalCount > 0 && (
+            <span className="px-1 py-0.2 rounded-full text-[9px] font-bold bg-slate-900/80 text-slate-300 border border-white/10">
+              {journalCount}
+            </span>
+          )}
+        </button>
+        <button
           id="btn-open-profile-game"
           type="button"
           title="Mon profil"
           onClick={onOpenProfile}
-          className="btn-3d px-2 h-9 rounded-xl bg-slate-800/90 border border-white/15 flex items-center justify-center text-base gap-1"
+          className="btn-3d px-2 h-8 sm:h-9 rounded-xl bg-slate-800/90 border border-white/15 flex items-center justify-center text-sm sm:text-base gap-1"
         >
           <span id="header-profile-emoji">{profileEmoji}</span>
         </button>
@@ -86,7 +105,7 @@ export function GameHeader({
           type="button"
           title="Son"
           onClick={onToggleSound}
-          className="btn-3d w-9 h-9 rounded-xl bg-slate-800/90 border border-white/15 flex items-center justify-center text-base"
+          className="btn-3d w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-800/90 border border-white/15 flex items-center justify-center text-sm sm:text-base"
         >
           {soundEnabled ? '🔊' : '🔇'}
         </button>
@@ -95,7 +114,7 @@ export function GameHeader({
           type="button"
           title="Règles"
           onClick={onOpenRules}
-          className="btn-3d w-9 h-9 rounded-xl bg-slate-800/90 border border-white/15 flex items-center justify-center text-base"
+          className="btn-3d w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-800/90 border border-white/15 flex items-center justify-center text-sm sm:text-base"
         >
           📖
         </button>
@@ -104,7 +123,7 @@ export function GameHeader({
           type="button"
           title="Quitter"
           onClick={onRequestRestart}
-          className="btn-3d w-9 h-9 rounded-xl bg-slate-800/90 border border-white/15 flex items-center justify-center text-base"
+          className="btn-3d w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-800/90 border border-white/15 flex items-center justify-center text-sm sm:text-base"
         >
           🔄
         </button>

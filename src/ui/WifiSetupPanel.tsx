@@ -104,17 +104,17 @@ export function WifiSetupPanel({
 
       {/* Vue Choix Wi-Fi */}
       {net.wifiSubView === 'CHOICE' && (
-        <div id="wifi-choice-view" className="space-y-3.5">
+        <div id="wifi-choice-view" className="space-y-2 sm:space-y-3.5">
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+            <label className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1 sm:mb-1.5">
               Votre profil (touchez l&apos;avatar)
             </label>
-            <div className="flex items-center gap-2 bg-slate-800/80 border border-white/10 rounded-2xl p-2">
+            <div className="flex items-center gap-2 bg-slate-800/80 border border-white/10 rounded-2xl p-1.5 sm:p-2">
               <button
                 id="wifi-avatar-btn"
                 type="button"
                 onClick={onCycleProfileAvatar}
-                className={`btn-3d w-11 h-11 rounded-xl ${av.bg} border text-2xl flex items-center justify-center shrink-0`}
+                className={`btn-3d w-9 h-9 sm:w-11 sm:h-11 rounded-xl ${av.bg} border text-xl sm:text-2xl flex items-center justify-center shrink-0`}
               >
                 {av.emoji}
               </button>
@@ -126,7 +126,7 @@ export function WifiSetupPanel({
                 placeholder="Votre prénom"
                 onChange={(e) => onChangeProfileName(e.target.value)}
                 onBlur={(e) => onCommitProfileName(e.target.value)}
-                className="flex-1 bg-transparent text-white font-semibold text-base px-2 py-1.5 rounded-lg focus:outline-none focus:bg-slate-900/70"
+                className="flex-1 min-w-0 bg-transparent text-white font-semibold text-sm sm:text-base px-2 py-1 sm:py-1.5 rounded-lg focus:outline-none focus:bg-slate-900/70"
               />
             </div>
           </div>
@@ -135,12 +135,12 @@ export function WifiSetupPanel({
             id="btn-wifi-host"
             type="button"
             onClick={onCreateHost}
-            className="btn-3d btn-gold w-full py-3.5 rounded-2xl font-display font-bold text-lg flex items-center justify-center gap-2"
+            className="btn-3d btn-gold w-full py-2.5 sm:py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2"
           >
             <span>👑</span> Créer une salle (Code &amp; QR)
           </button>
 
-          <div className="flex items-center gap-2.5 text-slate-400 text-[11px] font-bold uppercase tracking-wider">
+          <div className="flex items-center gap-2.5 text-slate-400 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider">
             <div className="h-px flex-1 bg-white/10" />
             <span>ou rejoindre</span>
             <div className="h-px flex-1 bg-white/10" />
@@ -159,13 +159,13 @@ export function WifiSetupPanel({
               onKeyDown={(e) => {
                 if (e.key === 'Enter') onJoinRoom(codeInput);
               }}
-              className="w-28 text-center tracking-[0.25em] font-display font-bold text-2xl bg-slate-950/80 border border-white/20 rounded-2xl py-3 px-2 text-amber-300 placeholder:text-slate-600 focus:outline-none focus:border-amber-400"
+              className="w-24 sm:w-28 text-center tracking-[0.25em] font-display font-bold text-xl sm:text-2xl bg-slate-950/80 border border-white/20 rounded-2xl py-2 sm:py-3 px-2 text-amber-300 placeholder:text-slate-600 focus:outline-none focus:border-amber-400"
             />
             <button
               id="btn-wifi-join"
               type="button"
               onClick={() => onJoinRoom(codeInput)}
-              className="btn-3d btn-emerald flex-1 py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center justify-center gap-1.5"
+              className="btn-3d btn-emerald flex-1 py-2.5 sm:py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center justify-center gap-1.5"
             >
               <span>🔗</span> Rejoindre
             </button>
@@ -175,12 +175,12 @@ export function WifiSetupPanel({
             id="btn-wifi-scan-qr"
             type="button"
             onClick={onStartQrScan}
-            className="btn-3d btn-sky w-full py-3 rounded-2xl font-display font-bold text-base flex items-center justify-center gap-2"
+            className="btn-3d btn-sky w-full py-2.5 sm:py-3 rounded-2xl font-display font-bold text-sm sm:text-base flex items-center justify-center gap-2"
           >
             <span>📷</span> Scanner le QR de l&apos;hôte
           </button>
 
-          <p className="text-[11px] text-slate-400 text-center leading-snug">
+          <p className="text-[10px] sm:text-[11px] text-slate-400 text-center leading-tight sm:leading-snug pb-0.5">
             Utilise PeerJS pour se trouver en 1 seconde puis synchronise les dés 3D en WebRTC
             direct.
           </p>
@@ -491,7 +491,7 @@ export function WifiSetupPanel({
         </div>
       )}
 
-      <div className="h-3" />
+      <div className="h-1" />
     </div>
   );
 }

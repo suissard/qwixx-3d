@@ -19,9 +19,16 @@ html, body {
   font-family: var(--font-ui);
   background: radial-gradient(circle at top, #1e293b 0%, #0f172a 58%, #070b14 100%);
   color: #f8fafc;
+  min-height: 100vh;
   min-height: 100dvh;
   overflow-x: hidden;
   user-select: none;
+}
+
+/* Coquille plein écran mobile (repli 100vh puis 100dvh dynamique) */
+.viewport-shell {
+  height: 100vh;
+  height: 100dvh;
 }
 
 .font-display {
@@ -261,10 +268,10 @@ html, body {
 
 /* Zones sûres encoches / Dynamic Island / barre d'accueil iOS & Android */
 .safe-screen-pad {
-  padding-top: max(0.75rem, env(safe-area-inset-top));
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
-  padding-left: max(0.75rem, env(safe-area-inset-left));
-  padding-right: max(0.75rem, env(safe-area-inset-right));
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-left: max(0.5rem, env(safe-area-inset-left));
+  padding-right: max(0.5rem, env(safe-area-inset-right));
 }
 .safe-header-pad {
   padding-top: max(0.625rem, env(safe-area-inset-top));

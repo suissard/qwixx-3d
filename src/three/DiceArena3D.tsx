@@ -61,7 +61,7 @@ export function DiceArena3D({
   emitFinalRef.current = onEmitDiceFinal;
   const registerBridgeRef = useRef(onRegisterRemoteBridge);
   registerBridgeRef.current = onRegisterRemoteBridge;
-  const lastRollIdRef = useRef(0);
+  const lastRollIdRef = useRef(rollRequestId);
 
   // Mount Three.js + Cannon-es scene once
   useEffect(() => {

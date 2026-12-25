@@ -70,22 +70,22 @@ export function OfflineSetupPanel({
 
       {/* Sous-vue 1 : Choix Hôte ou Invité Hors-Ligne */}
       {net.offlineSubView === 'CHOICE' && (
-        <div id="offline-choice-view" className="space-y-3.5">
-          <div className="px-3 py-2 rounded-xl bg-violet-500/15 border border-violet-400/30 text-[11px] text-violet-200 leading-snug">
+        <div id="offline-choice-view" className="space-y-2.5 sm:space-y-3.5">
+          <div className="px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-violet-500/15 border border-violet-400/30 text-[10px] sm:text-[11px] text-violet-200 leading-snug">
             ✈️ <strong>100 % Sans Internet :</strong> échange direct entre téléphones sur le même
             Wi-Fi / partage de connexion par Double QR Code (compressé LZString).
           </div>
 
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+            <label className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1 sm:mb-1.5">
               Votre profil (touchez l&apos;avatar)
             </label>
-            <div className="flex items-center gap-2 bg-slate-800/80 border border-white/10 rounded-2xl p-2">
+            <div className="flex items-center gap-2 bg-slate-800/80 border border-white/10 rounded-2xl p-1.5 sm:p-2">
               <button
                 id="offline-avatar-btn"
                 type="button"
                 onClick={onCycleProfileAvatar}
-                className={`btn-3d w-11 h-11 rounded-xl ${av.bg} border text-2xl flex items-center justify-center shrink-0`}
+                className={`btn-3d w-9 h-9 sm:w-11 sm:h-11 rounded-xl ${av.bg} border text-xl sm:text-2xl flex items-center justify-center shrink-0`}
               >
                 {av.emoji}
               </button>
@@ -97,7 +97,7 @@ export function OfflineSetupPanel({
                 placeholder="Votre prénom"
                 onChange={(e) => onChangeProfileName(e.target.value)}
                 onBlur={(e) => onCommitProfileName(e.target.value)}
-                className="flex-1 bg-transparent text-white font-semibold text-base px-2 py-1.5 rounded-lg focus:outline-none focus:bg-slate-900/70"
+                className="flex-1 min-w-0 bg-transparent text-white font-semibold text-sm sm:text-base px-2 py-1 sm:py-1.5 rounded-lg focus:outline-none focus:bg-slate-900/70"
               />
             </div>
           </div>
@@ -106,7 +106,7 @@ export function OfflineSetupPanel({
             id="btn-offline-be-host"
             type="button"
             onClick={onInitHost}
-            className="btn-3d btn-violet w-full py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2"
+            className="btn-3d btn-violet w-full py-2.5 sm:py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2"
           >
             <span>👑</span> Créer une partie (Hôte)
           </button>
@@ -115,7 +115,7 @@ export function OfflineSetupPanel({
             id="btn-offline-be-guest"
             type="button"
             onClick={onScanOfferAsGuest}
-            className="btn-3d btn-emerald w-full py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2"
+            className="btn-3d btn-emerald w-full py-2.5 sm:py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2"
           >
             <span>📷</span> Scanner l&apos;Offre de l&apos;hôte (Invité)
           </button>
@@ -319,7 +319,7 @@ export function OfflineSetupPanel({
         </div>
       )}
 
-      <div className="h-3" />
+      <div className="h-1" />
     </div>
   );
 }

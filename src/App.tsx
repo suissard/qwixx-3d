@@ -188,10 +188,16 @@ function GameShell() {
             />
           }
         />
+      ) : state.journalExpanded ? (
+        <GameJournal
+          entries={state.journal}
+          players={state.players}
+          onClose={toggleJournal}
+        />
       ) : (
         <main
           id="game-screen"
-          className="min-h-[100dvh] flex flex-col max-w-2xl mx-auto safe-game-main"
+          className="viewport-shell h-[100dvh] overflow-hidden flex flex-col max-w-2xl mx-auto"
         >
           <GameHeader
             lockedCount={getLockedCount(state.lockedRows)}
@@ -203,79 +209,76 @@ function GameShell() {
             isMultiGuest={isMultiGuest}
             netTransport={net.transport}
             roomCode={net.roomCode}
+            journalCount={state.journal.length}
             onToggleAiSpeed={toggleAiSpeed}
+            onOpenJournal={toggleJournal}
             onOpenProfile={() => setProfileOpen(true)}
             onToggleSound={toggleSound}
             onOpenRules={() => setRulesOpen(true)}
             onRequestRestart={() => setConfirmQuitOpen(true)}
           />
 
-          <PlayerStatusStrip
-            players={state.players}
-            activePlayerIdx={state.activePlayerIdx}
-            viewingPlayerIdx={state.viewingPlayerIdx}
-            phase={state.phase}
-            phase1Done={state.phase1Done}
-            currentTempPick={getCurrentTempPick(state)}
-            phase2Pick={state.phase2Pick}
-            isMulti={isMulti}
-            myPlayerId={state.myPlayerId}
-            onSelectPlayer={selectViewingPlayer}
-          />
-
-          {isManual ? (
-            <ManualDiceSection
-              state={state}
-              onSetDie={setManualDie}
-              onUndoDie={undoManualDie}
-              onClearDice={clearManualDice}
-              onCorrectDice={correctManualDice}
-              onToggleWhiteDie={toggleWhiteDieP2}
-            />
-          ) : (
-            <DiceArena3D
+          <div id="game-screen-body" className="flex-1 min-h-0 overflow-y-auto safe-game-main">
+            <PlayerStatusStrip
+              players={state.players}
+              activePlayerIdx={state.activePlayerIdx}
+              viewingPlayerIdx={state.viewingPlayerIdx}
               phase={state.phase}
-              lockedRows={state.lockedRows}
-              dice={state.dice}
-              activePlayerName={
-                activePlayer ? formatPlayerDisplayName(activePlayer, state.players) : ''
-              }
-              canRollByTap={canRollByTap}
+              phase1Done={state.phase1Done}
+              currentTempPick={getCurrentTempPick(state)}
+              phase2Pick={state.phase2Pick}
               isMulti={isMulti}
-              rollRequestId={rollRequestId}
-              selectedWhiteDieForP2={state.selectedWhiteDieForP2}
-              canFilterP2={state.phase === 'PHASE_2' && canInteractWithViewedSheet(state)}
-              onRequestRoll={() => requestRoll(false)}
-              onRollSettled={finishRoll}
-              onToggleWhiteDie={toggleWhiteDieP2}
-              onEmitDiceFrame={emitDiceFrame}
-              onEmitDiceFinal={emitDiceFinal}
-              onRegisterRemoteBridge={registerDiceRemoteBridge}
+              myPlayerId={state.myPlayerId}
+              onSelectPlayer={selectViewingPlayer}
             />
-          )}
 
-          <Scorecard
-            state={state}
-            sheetEnterKey={sheetEnterKey}
-            shakeKey={shakeKey}
-            onTapCell={tapCell}
-            onTapManualLockedCell={tapManualLockedCell}
-            onApplyLockLoserAlt={applyLockLoserAlt}
-            onDismissManualRefusal={dismissManualRefusal}
-            onDismissLockLoser={dismissLockLoser}
-            onBackToMySheet={backToMySheet}
-          />
+            {isManual ? (
+              <ManualDiceSection
+                state={state}
+                onSetDie={setManualDie}
+                onUndoDie={undoManualDie}
+                onClearDice={clearManualDice}
+                onCorrectDice={correctManualDice}
+                onToggleWhiteDie={toggleWhiteDieP2}
+              />
+            ) : (
+              <DiceArena3D
+                phase={state.phase}
+                lockedRows={state.lockedRows}
+                dice={state.dice}
+                activePlayerName={
+                  activePlayer ? formatPlayerDisplayName(activePlayer, state.players) : ''
+                }
+                canRollByTap={canRollByTap}
+                isMulti={isMulti}
+                rollRequestId={rollRequestId}
+                selectedWhiteDieForP2={state.selectedWhiteDieForP2}
+                canFilterP2={state.phase === 'PHASE_2' && canInteractWithViewedSheet(state)}
+                onRequestRoll={() => requestRoll(false)}
+                onRollSettled={finishRoll}
+                onToggleWhiteDie={toggleWhiteDieP2}
+                onEmitDiceFrame={emitDiceFrame}
+                onEmitDiceFinal={emitDiceFinal}
+                onRegisterRemoteBridge={registerDiceRemoteBridge}
+              />
+            )}
 
-          {isManual && (
-            <ManualAllSheets state={state} onSelectPlayer={selectViewingPlayer} />
-          )}
+            <Scorecard
+              state={state}
+              sheetEnterKey={sheetEnterKey}
+              shakeKey={shakeKey}
+              onTapCell={tapCell}
+              onTapManualLockedCell={tapManualLockedCell}
+              onApplyLockLoserAlt={applyLockLoserAlt}
+              onDismissManualRefusal={dismissManualRefusal}
+              onDismissLockLoser={dismissLockLoser}
+              onBackToMySheet={backToMySheet}
+            />
 
-          <GameJournal
-            entries={state.journal}
-            players={state.players}
-            expanded={state.journalExpanded}
-            onToggleExpand={toggleJournal}
-          />
+            {isManual && (
+              <ManualAllSheets state={state} onSelectPlayer={selectViewingPlayer} />
+            )}
+          </div>
 
           <ActionDock
             state={state}
