@@ -48,6 +48,12 @@ export interface RequestRollMessage {
   token: string;
 }
 
+export interface Phase1PickMessage {
+  type: 'P1_PICK';
+  token: string;
+  pick: CellPick | null;
+}
+
 export interface Phase1ConfirmMessage {
   type: 'P1_CONFIRM';
   token: string;
@@ -87,6 +93,7 @@ export type GuestToHostMessage =
   | JoinMessage
   | ProfileUpdateMessage
   | RequestRollMessage
+  | Phase1PickMessage
   | Phase1ConfirmMessage
   | Phase2PickMessage
   | Phase2ConfirmMessage

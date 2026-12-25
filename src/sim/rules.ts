@@ -598,6 +598,13 @@ export function getCurrentTempPick(state: GameState): CellPick | null {
       }
     }
     if (
+      state.phase === 'PHASE_1' &&
+      state.phase1Done[player.id] &&
+      !state.phase1Done[player.id].acted
+    ) {
+      return state.phase1Done[player.id].pick;
+    }
+    if (
       state.phase === 'PHASE_2' &&
       state.players[state.activePlayerIdx] &&
       player.id === state.players[state.activePlayerIdx].id

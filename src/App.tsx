@@ -217,6 +217,7 @@ function GameShell() {
             phase={state.phase}
             phase1Done={state.phase1Done}
             currentTempPick={getCurrentTempPick(state)}
+            phase2Pick={state.phase2Pick}
             isMulti={isMulti}
             myPlayerId={state.myPlayerId}
             onSelectPlayer={selectViewingPlayer}

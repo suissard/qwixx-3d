@@ -18,6 +18,7 @@ export interface PlayerStatusStripProps {
   phase: GamePhase;
   phase1Done: Record<number, Phase1Record>;
   currentTempPick: CellPick | null;
+  phase2Pick?: CellPick | null;
   isMulti?: boolean;
   myPlayerId?: number;
   onSelectPlayer?: (playerIdx: number) => void;
@@ -37,6 +38,7 @@ export function PlayerStatusStrip({
   phase,
   phase1Done,
   currentTempPick,
+  phase2Pick = null,
   isMulti = false,
   myPlayerId = 0,
   onSelectPlayer,
@@ -50,7 +52,17 @@ export function PlayerStatusStrip({
         const isActive = idx === activePlayerIdx;
         const isViewing = idx === viewingPlayerIdx;
         const isMe = isMulti && p.id === myPlayerId;
-        const tempPick = isViewing ? currentTempPick : null;
+        let tempPick: CellPick | null = null;
+        if (isViewing) {
+          tempPick = currentTempPick;
+        } else if (isMulti) {
+          if (phase === 'PHASE_1') {
+            const rec = phase1Done[p.id];
+            if (rec && !rec.acted && rec.pick) tempPick = rec.pick;
+          } else if (phase === 'PHASE_2' && isActive && phase2Pick) {
+            tempPick = phase2Pick;
+          }
+        }
         const score = getTotalScore(p, tempPick);
         const av = getPlayerAvatar(p);
         const dispName = formatPlayerDisplayName(p, players);

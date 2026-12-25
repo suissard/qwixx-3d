@@ -104,6 +104,8 @@ export function createInitialGameState(): GameState {
     aiSeed: 1,
     lastEffects: [],
     lastNetEvents: [],
+    netSeq: 0,
+    netOutbox: [],
   };
 }
 
@@ -412,6 +414,7 @@ export type GameAction =
   | { type: 'UNDO_PICK' }
   | { type: 'CONFIRM_PHASE_1' }
   | { type: 'CONFIRM_PHASE_2'; pickOverride?: CellPick | null; useOverride?: boolean }
+  | { type: 'HOST_SET_P1_PICK'; playerId: number; pick: CellPick | null }
   | { type: 'HOST_PROCESS_P1_CONFIRM'; playerId: number; pick: CellPick | null }
   | { type: 'HOST_SKIP_OFFLINE_P1' }
   | { type: 'HOST_SET_P2_PICK'; playerId: number; pick: CellPick | null }
@@ -431,6 +434,17 @@ export type GameAction =
 
 function isMultiMode(mode: GameMode): boolean {
   return mode === 'MULTI_HOST' || mode === 'MULTI_GUEST';
+}
+
+function validateHostP1Pick(state: GameState, player: PlayerData, pick: CellPick): boolean {
+  const rowDef = ROW_DEFS.find((r) => r.key === pick.row);
+  if (!rowDef) return false;
+  if (pick.idx < 0 || pick.idx >= rowDef.numbers.length) return false;
+  const whiteSum = state.dice.white1 + state.dice.white2;
+  return (
+    rowDef.numbers[pick.idx] === whiteSum &&
+    canCrossCell(player, pick.row, pick.idx, state.lockedRows)
+  );
 }
 
 function validateHostP2Pick(state: GameState, player: PlayerData, pick: CellPick): boolean {
@@ -478,7 +492,11 @@ function resolvePhase2Turn(
     if (rowDef && (targetNum === sum1 || targetNum === sum2) && canCross) {
       validPick = pick;
     } else if (rejectIllegalNonNullPick) {
-      return { ...state, lastEffects: [], lastNetEvents: [] };
+      return {
+        ...state,
+        lastEffects: [],
+        lastNetEvents: state.mode === 'MULTI_HOST' ? [null] : [],
+      };
     } else if (
       state.mode === 'MANUAL' &&
       lockedRows[pick.row] &&
@@ -670,7 +688,18 @@ function resolvePhase2Turn(
 
 export function gameReducer(state: GameState, action: GameAction): GameState {
   const cleanState = state.lastNetEvents.length > 0 ? { ...state, lastNetEvents: [] } : state;
-  return reduceGameAction(cleanState, action);
+  const next = reduceGameAction(cleanState, action);
+  if (next.mode === 'MULTI_HOST' && next.lastNetEvents.length > 0) {
+    let seq = Math.max(state.netSeq, next.netSeq);
+    const appended = next.lastNetEvents.map((event) => ({ seq: ++seq, event }));
+    const baseOutbox = next.netOutbox === state.netOutbox ? state.netOutbox : next.netOutbox;
+    const netOutbox = [...baseOutbox, ...appended].slice(-32);
+    return { ...next, netSeq: seq, netOutbox };
+  }
+  if (next.mode === 'MULTI_HOST' && next.netSeq < state.netSeq) {
+    return { ...next, netSeq: state.netSeq, netOutbox: state.netOutbox };
+  }
+  return next;
 }
 
 function reduceGameAction(state: GameState, action: GameAction): GameState {
@@ -901,6 +930,19 @@ function reduceGameAction(state: GameState, action: GameAction): GameState {
         ? msg.journal.map((entry) => ({ ...entry }))
         : state.journal;
 
+      // Reconcile optimistic local preview with the host's authoritative state
+      let nextLocalTempPick: CellPick | null = null;
+      if (!phaseChanged && !wasSetup) {
+        if (msg.phase === 'PHASE_1') {
+          const myRec = phase1Done[myId];
+          nextLocalTempPick = myRec && !myRec.acted && myRec.pick ? { ...myRec.pick } : null;
+        } else if (msg.phase === 'PHASE_2') {
+          const activeP = players[msg.activePlayerIdx];
+          nextLocalTempPick =
+            activeP && activeP.id === myId && msg.phase2Pick ? { ...msg.phase2Pick } : null;
+        }
+      }
+
       return {
         ...state,
         screen: 'GAME',
@@ -919,7 +961,7 @@ function reduceGameAction(state: GameState, action: GameAction): GameState {
         phase1Done,
         activeCrossedInPhase1: Boolean(msg.activeCrossedInPhase1),
         phase2Pick: msg.phase2Pick ? { ...msg.phase2Pick } : null,
-        localTempPick: phaseChanged || wasSetup ? null : state.localTempPick,
+        localTempPick: nextLocalTempPick,
         selectedWhiteDieForP2: phaseChanged || wasSetup ? null : state.selectedWhiteDieForP2,
         lastAnimatedKey: phaseChanged || wasSetup ? null : state.lastAnimatedKey,
         victoryReason: msg.victoryReason || '',
@@ -1113,26 +1155,38 @@ function reduceGameAction(state: GameState, action: GameAction): GameState {
       const clearRefusal = state.mode === 'MANUAL' ? '' : state.manualRefusalMessage;
 
       if (isMultiMode(state.mode)) {
+        const isHostP1 = state.mode === 'MULTI_HOST' && state.phase === 'PHASE_1';
+        const isHostP2 = state.mode === 'MULTI_HOST' && state.phase === 'PHASE_2';
         if (
           state.localTempPick &&
           state.localTempPick.row === action.row &&
           state.localTempPick.idx === action.idx
         ) {
-          const isHostP2 = state.mode === 'MULTI_HOST' && state.phase === 'PHASE_2';
+          let nextPhase1Done = state.phase1Done;
+          if (isHostP1 && state.phase1Done[player.id]) {
+            nextPhase1Done = clonePhase1Done(state.phase1Done);
+            nextPhase1Done[player.id].pick = null;
+          }
           return {
             ...state,
+            phase1Done: nextPhase1Done,
             localTempPick: null,
             phase2Pick: isHostP2 ? null : state.phase2Pick,
             lastAnimatedKey: null,
             lastEffects: [{ type: 'SOUND', name: 'undo' }],
-            lastNetEvents: isHostP2 ? [null] : [],
+            lastNetEvents: isHostP1 || isHostP2 ? [null] : [],
           };
         }
         const pick: CellPick = { row: action.row, idx: action.idx };
         const combo = getRowCrossCount(player, action.row, pick);
-        const isHostP2 = state.mode === 'MULTI_HOST' && state.phase === 'PHASE_2';
+        let nextPhase1Done = state.phase1Done;
+        if (isHostP1 && state.phase1Done[player.id]) {
+          nextPhase1Done = clonePhase1Done(state.phase1Done);
+          nextPhase1Done[player.id].pick = pick;
+        }
         return {
           ...state,
+          phase1Done: nextPhase1Done,
           localTempPick: pick,
           phase2Pick: isHostP2 ? pick : state.phase2Pick,
           lastAnimatedKey: `${player.id}:${action.row}:${action.idx}`,
@@ -1140,7 +1194,7 @@ function reduceGameAction(state: GameState, action: GameAction): GameState {
             { type: 'SOUND', name: 'cross', combo },
             { type: 'VIBRATE', pattern: action.idx === 10 ? [25, 30, 45] : 22 },
           ],
-          lastNetEvents: isHostP2 ? [null] : [],
+          lastNetEvents: isHostP1 || isHostP2 ? [null] : [],
         };
       }
 
@@ -1228,14 +1282,21 @@ function reduceGameAction(state: GameState, action: GameAction): GameState {
 
     case 'UNDO_PICK': {
       if (isMultiMode(state.mode)) {
+        const isHostP1 = state.mode === 'MULTI_HOST' && state.phase === 'PHASE_1';
         const isHostP2 = state.mode === 'MULTI_HOST' && state.phase === 'PHASE_2';
+        let nextPhase1Done = state.phase1Done;
+        if (isHostP1 && state.phase1Done[state.myPlayerId]) {
+          nextPhase1Done = clonePhase1Done(state.phase1Done);
+          nextPhase1Done[state.myPlayerId].pick = null;
+        }
         return {
           ...state,
+          phase1Done: nextPhase1Done,
           localTempPick: null,
           phase2Pick: isHostP2 ? null : state.phase2Pick,
           lastAnimatedKey: null,
           lastEffects: [{ type: 'SOUND', name: 'undo' }],
-          lastNetEvents: isHostP2 ? [null] : [],
+          lastNetEvents: isHostP1 || isHostP2 ? [null] : [],
         };
       }
       if (state.phase === 'PHASE_1') {
@@ -1398,6 +1459,30 @@ function reduceGameAction(state: GameState, action: GameAction): GameState {
       return resolvePhase2Turn(state, pick, false);
     }
 
+    case 'HOST_SET_P1_PICK': {
+      if (state.mode !== 'MULTI_HOST' || state.phase !== 'PHASE_1') return state;
+      const player = state.players.find((p) => p.id === action.playerId);
+      if (!player) return state;
+      const rec = state.phase1Done[action.playerId];
+      if (!rec || rec.acted) {
+        return { ...state, lastEffects: [], lastNetEvents: [null] };
+      }
+      if (action.pick !== null && !validateHostP1Pick(state, player, action.pick)) {
+        // Coup illégal proposé : refus autoritaire sans mutation, mais rediffusion pour réconcilier l'invité
+        return { ...state, lastEffects: [], lastNetEvents: [null] };
+      }
+      const phase1Done = clonePhase1Done(state.phase1Done);
+      const nextPick = action.pick ? { row: action.pick.row, idx: action.pick.idx } : null;
+      phase1Done[action.playerId].pick = nextPick;
+      return {
+        ...state,
+        phase1Done,
+        localTempPick: action.playerId === state.myPlayerId ? nextPick : state.localTempPick,
+        lastEffects: [],
+        lastNetEvents: [null],
+      };
+    }
+
     case 'HOST_PROCESS_P1_CONFIRM': {
       if (state.mode !== 'MULTI_HOST' || state.phase !== 'PHASE_1') return state;
       const players = state.players.map(clonePlayerData);
@@ -1425,8 +1510,8 @@ function reduceGameAction(state: GameState, action: GameAction): GameState {
             canCrossCell(player, row, idx, state.lockedRows),
         );
         if (!isLegal) {
-          // Coup illégal proposé : refus autoritaire sans rien modifier
-          return state;
+          // Coup illégal proposé : refus autoritaire sans rien modifier, rediffusion pour réconcilier l'invité
+          return { ...state, lastEffects: [], lastNetEvents: [null] };
         }
         player.rows[row].push(idx);
         player.rows[row].sort((a, b) => a - b);
@@ -1503,7 +1588,7 @@ function reduceGameAction(state: GameState, action: GameAction): GameState {
       const activeP = state.players[state.activePlayerIdx];
       if (!activeP || activeP.id !== action.playerId) return state;
       if (action.pick !== null && !validateHostP2Pick(state, activeP, action.pick)) {
-        return state;
+        return { ...state, lastEffects: [], lastNetEvents: [null] };
       }
       return {
         ...state,

@@ -300,6 +300,9 @@ export function GameProvider({
           dispatch({ type: 'START_ROLL', fromRemote: true });
           setRollRequestId((id) => id + 1);
         },
+        onHostPhase1Pick: (playerId, pick) => {
+          dispatch({ type: 'HOST_SET_P1_PICK', playerId, pick });
+        },
         onHostPhase1Confirm: (playerId, pick) => {
           dispatch({ type: 'HOST_PROCESS_P1_CONFIRM', playerId, pick });
         },
@@ -387,14 +390,23 @@ export function GameProvider({
     }
   }, []);
 
-  // Broadcast authoritative host transitions whenever reducer emits network events
+  // Broadcast authoritative host transitions via monotonic outbox (immune to React 19 batching drops & StrictMode duplicates)
+  const lastBroadcastSeqRef = useRef(0);
   useEffect(() => {
-    if (state.mode !== 'MULTI_HOST') return;
-    if (!state.lastNetEvents || state.lastNetEvents.length === 0) return;
+    if (state.mode !== 'MULTI_HOST') {
+      lastBroadcastSeqRef.current = state.netSeq;
+      return;
+    }
+    if (state.netSeq < lastBroadcastSeqRef.current) {
+      lastBroadcastSeqRef.current = 0;
+    }
     const session = netSessionRef.current;
     if (!session || session.role !== 'HOST') return;
-    for (const ev of state.lastNetEvents) {
-      session.broadcastGameState(state, ev);
+    const pending = state.netOutbox.filter((item) => item.seq > lastBroadcastSeqRef.current);
+    if (pending.length === 0) return;
+    lastBroadcastSeqRef.current = pending[pending.length - 1].seq;
+    for (const item of pending) {
+      session.broadcastGameState(state, item.event);
     }
   }, [state]);
 
@@ -1072,14 +1084,23 @@ export function GameProvider({
 
     dispatch({ type: 'TAP_CELL', row, idx });
 
-    if (cur.mode === 'MULTI_GUEST' && cur.phase === 'PHASE_2') {
+    if (cur.mode === 'MULTI_GUEST') {
       const session = netSessionRef.current;
       if (session) {
-        session.sendToHost({
-          type: 'P2_PICK',
-          token: session.getToken(),
-          pick: isToggleOff ? null : { row, idx },
-        });
+        const nextPick = isToggleOff ? null : { row, idx };
+        if (cur.phase === 'PHASE_1') {
+          session.sendToHost({
+            type: 'P1_PICK',
+            token: session.getToken(),
+            pick: nextPick,
+          });
+        } else if (cur.phase === 'PHASE_2') {
+          session.sendToHost({
+            type: 'P2_PICK',
+            token: session.getToken(),
+            pick: nextPick,
+          });
+        }
       }
     }
   }, []);
@@ -1087,10 +1108,14 @@ export function GameProvider({
   const undoPick = useCallback(() => {
     const cur = stateRef.current;
     dispatch({ type: 'UNDO_PICK' });
-    if (cur.mode === 'MULTI_GUEST' && cur.phase === 'PHASE_2') {
+    if (cur.mode === 'MULTI_GUEST') {
       const session = netSessionRef.current;
       if (session) {
-        session.sendToHost({ type: 'P2_PICK', token: session.getToken(), pick: null });
+        if (cur.phase === 'PHASE_1') {
+          session.sendToHost({ type: 'P1_PICK', token: session.getToken(), pick: null });
+        } else if (cur.phase === 'PHASE_2') {
+          session.sendToHost({ type: 'P2_PICK', token: session.getToken(), pick: null });
+        }
       }
     }
   }, []);

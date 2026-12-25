@@ -237,6 +237,11 @@ export interface DiceFramePose {
   q: [number, number, number, number];
 }
 
+export interface NetOutboxEntry {
+  seq: number;
+  event: GameStateEvent | null;
+}
+
 export interface LobbyPlayerSpec {
   id: number;
   token: string;
@@ -288,6 +293,10 @@ export interface GameState {
   lastEffects: GameEffect[];
   /** Pending network events produced by the last authoritative host transition. */
   lastNetEvents: Array<GameStateEvent | null>;
+  /** Monotonic sequence counter for authoritative host broadcasts (prevents drops under batching). */
+  netSeq: number;
+  /** Bounded ring buffer of sequenced host broadcast events drained by GameContext. */
+  netOutbox: NetOutboxEntry[];
 }
 
 export interface SerializedGameStatePayload {

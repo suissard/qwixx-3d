@@ -94,6 +94,7 @@ export interface NetSessionCallbacks {
   onSound?: (name: 'next' | 'cross' | 'undo', combo?: number) => void;
   // Host-side game callbacks
   onHostRequestRoll?: (playerId: number) => void;
+  onHostPhase1Pick?: (playerId: number, pick: CellPick | null) => void;
   onHostPhase1Confirm?: (playerId: number, pick: CellPick | null) => void;
   onHostPhase2Pick?: (playerId: number, pick: CellPick | null) => void;
   onHostPhase2Confirm?: (playerId: number, pick: CellPick | null) => void;
@@ -1117,6 +1118,10 @@ export class NetSession {
     if (msg.type === 'REQUEST_ROLL') {
       if (gs.phase === 'ROLL' && gs.players[gs.activePlayerIdx]?.id === sender.id) {
         this.callbacks.onHostRequestRoll?.(sender.id);
+      }
+    } else if (msg.type === 'P1_PICK') {
+      if (gs.phase === 'PHASE_1') {
+        this.callbacks.onHostPhase1Pick?.(sender.id, msg.pick || null);
       }
     } else if (msg.type === 'P1_CONFIRM') {
       if (gs.phase === 'PHASE_1') {
