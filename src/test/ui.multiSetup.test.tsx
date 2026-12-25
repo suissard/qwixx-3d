@@ -21,7 +21,7 @@ describe('Composant Multi Wi-Fi — écrans hébergement, connexion et états r�
       />,
     );
 
-    await user.click(screen.getByText('Multi Wi-Fi'));
+    await user.click(screen.getByText('En ligne'));
     expect(screen.getByText(/Créer une salle \(Code & QR\)/i)).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: /Créer une salle/i }));
@@ -59,7 +59,7 @@ describe('Composant Multi Wi-Fi — écrans hébergement, connexion et états r�
       />,
     );
 
-    await user.click(screen.getByText('Multi Wi-Fi'));
+    await user.click(screen.getByText('En ligne'));
     const codeInput = screen.getByPlaceholderText('1234') as HTMLInputElement;
     expect(codeInput).toBeTruthy();
     expect(screen.getByRole('button', { name: /Rejoindre/i })).toBeTruthy();
@@ -88,7 +88,7 @@ describe('Composant Multi Wi-Fi — écrans hébergement, connexion et états r�
     const user = userEvent.setup();
     render(<App netOptions={{ peerFactory: null }} />);
 
-    await user.click(screen.getByText('Multi Wi-Fi'));
+    await user.click(screen.getByText('En ligne'));
     await user.click(screen.getByRole('button', { name: /Créer une salle/i }));
 
     expect(
@@ -117,7 +117,7 @@ describe('Composant Multi Wi-Fi — écrans hébergement, connexion et états r�
     );
 
     const hostScope = within(hostContainer);
-    await user.click(hostScope.getByText('Multi Wi-Fi'));
+    await user.click(hostScope.getByText('En ligne'));
     await user.click(hostScope.getByRole('button', { name: /Créer une salle/i }));
     await act(async () => {
       await flushMicrotasks();
@@ -140,7 +140,7 @@ describe('Composant Multi Wi-Fi — écrans hébergement, connexion et états r�
     );
 
     const guestScope = within(guestContainer);
-    await user.click(guestScope.getByText('Multi Wi-Fi'));
+    await user.click(guestScope.getByText('En ligne'));
     const guestCodeInput = guestScope.getByPlaceholderText('1234');
     await user.type(guestCodeInput, '5150');
     await user.click(guestScope.getByRole('button', { name: /Rejoindre/i }));

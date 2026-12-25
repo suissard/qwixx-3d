@@ -52,7 +52,7 @@ import type {
 
 export function createInitialSetupState(): SetupState {
   return {
-    tab: 'LOCAL',
+    tab: 'WIFI',
     count: 2,
     aiSpeed: 'normal',
     players: [

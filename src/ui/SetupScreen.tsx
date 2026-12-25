@@ -28,16 +28,25 @@ export interface SetupScreenProps {
   offlinePanel?: ReactNode;
 }
 
-const TABS: ReadonlyArray<{
+interface SetupTabDef {
   id: string;
   key: SetupTab;
   icon: string;
   label: string;
   activeClass: string;
-}> = [
-  { id: 'tab-mode-local', key: 'LOCAL', icon: '📱', label: '1 Téléphone', activeClass: 'btn-gold' },
-  { id: 'tab-mode-wifi', key: 'WIFI', icon: '🌐', label: 'Multi Wi-Fi', activeClass: 'btn-sky' },
-  { id: 'tab-mode-offline', key: 'OFFLINE', icon: '✈️', label: 'Hors-Ligne', activeClass: 'btn-violet' },
+}
+
+const PRIMARY_TAB: SetupTabDef = {
+  id: 'tab-mode-wifi',
+  key: 'WIFI',
+  icon: '🌐',
+  label: 'En ligne',
+  activeClass: 'btn-sky',
+};
+
+const SECONDARY_TABS: ReadonlyArray<SetupTabDef> = [
+  { id: 'tab-mode-offline', key: 'OFFLINE', icon: '✈️', label: 'LAN', activeClass: 'btn-violet' },
+  { id: 'tab-mode-local', key: 'LOCAL', icon: '📱', label: 'Local', activeClass: 'btn-gold' },
   { id: 'tab-mode-manual', key: 'MANUAL', icon: '📝', label: 'Saisie', activeClass: 'btn-emerald' },
 ];
 
@@ -168,27 +177,48 @@ export function SetupScreen({
           </p>
         </div>
 
-        {/* Sélecteur des 4 Modes de Jeu */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1.5 rounded-2xl bg-slate-950/75 border border-white/10 mb-4">
-          {TABS.map((t) => {
-            const active = setup.tab === t.key;
-            return (
-              <button
-                key={t.key}
-                id={t.id}
-                type="button"
-                onClick={() => onSelectTab(t.key)}
-                className={
-                  active
-                    ? `btn-3d ${t.activeClass} py-2 px-1.5 rounded-xl font-display font-bold text-xs sm:text-sm flex flex-col items-center justify-center gap-0.5 leading-tight`
-                    : 'btn-3d py-2 px-1.5 rounded-xl font-display font-bold text-xs sm:text-sm text-slate-300 bg-transparent flex flex-col items-center justify-center gap-0.5 leading-tight'
-                }
-              >
-                <span className="text-base">{t.icon}</span>
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
+        {/* Sélecteur des 4 Modes de Jeu : En ligne pleine largeur + rangée LAN / Local / Saisie */}
+        <div
+          id="setup-mode-tabs"
+          className="flex flex-col gap-1.5 p-1.5 rounded-2xl bg-slate-950/75 border border-white/10 mb-4"
+        >
+          <button
+            id={PRIMARY_TAB.id}
+            type="button"
+            aria-pressed={setup.tab === PRIMARY_TAB.key}
+            onClick={() => onSelectTab(PRIMARY_TAB.key)}
+            className={
+              setup.tab === PRIMARY_TAB.key
+                ? `btn-3d ${PRIMARY_TAB.activeClass} w-full py-2.5 px-3 rounded-xl font-display font-bold text-sm sm:text-base flex items-center justify-center gap-2 leading-tight`
+                : 'btn-3d w-full py-2.5 px-3 rounded-xl font-display font-bold text-sm sm:text-base text-slate-300 bg-slate-900/60 border border-white/5 flex items-center justify-center gap-2 leading-tight'
+            }
+          >
+            <span className="text-base">{PRIMARY_TAB.icon}</span>
+            <span>{PRIMARY_TAB.label}</span>
+          </button>
+
+          <div className="grid grid-cols-3 gap-1.5">
+            {SECONDARY_TABS.map((t) => {
+              const active = setup.tab === t.key;
+              return (
+                <button
+                  key={t.key}
+                  id={t.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onSelectTab(t.key)}
+                  className={
+                    active
+                      ? `btn-3d ${t.activeClass} py-2 px-1.5 rounded-xl font-display font-bold text-xs sm:text-sm flex flex-col items-center justify-center gap-0.5 leading-tight`
+                      : 'btn-3d py-2 px-1.5 rounded-xl font-display font-bold text-xs sm:text-sm text-slate-300 bg-transparent flex flex-col items-center justify-center gap-0.5 leading-tight'
+                  }
+                >
+                  <span className="text-base">{t.icon}</span>
+                  <span>{t.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* MODE 1 : 1 TÉLÉPHONE */}
