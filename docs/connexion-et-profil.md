@@ -1,6 +1,6 @@
 # Connexion QR Wi-Fi & Profil Joueur
 
-Ce document décrit la machine à états d’appairage QR en mode **Multi Wi-Fi** ainsi que la gestion du profil joueur (**Mon profil**, persistance `localStorage`, journal de partie et propagation multijoueur) dans [`index.html`](../index.html).
+Ce document décrit la machine à états d’appairage QR en mode **Multi Wi-Fi** ainsi que la gestion du profil joueur (**Mon profil**, persistance `localStorage`, journal de partie et propagation multijoueur), portés dans l’application React ([`src/net/qrSignal.ts`](../src/net/qrSignal.ts), [`src/net/netSession.ts`](../src/net/netSession.ts), [`src/sim/profile.ts`](../src/sim/profile.ts), [`src/app/GameContext.tsx`](../src/app/GameContext.tsx)) à partir de la référence [`index.html`](../index.html).
 
 ---
 

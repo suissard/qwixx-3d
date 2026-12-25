@@ -11,6 +11,7 @@ import type {
   CellPick,
   GamePhase,
   GameState,
+  GameStateEvent,
   LockCelebrationItem,
   LockClaim,
   LockedBy,
@@ -19,6 +20,7 @@ import type {
   LockResolution,
   ManualRulesStateView,
   PenaltyStatus,
+  Phase1Record,
   PlayerData,
   RowKey,
   SerializedGameStatePayload,
@@ -559,12 +561,59 @@ export function canInteractWithViewedSheet(state: GameState): boolean {
   if (state.phase !== 'PHASE_1' && state.phase !== 'PHASE_2') return false;
   const player = state.players[state.viewingPlayerIdx];
   if (!player || player.isBot) return false;
-  return true;
+  const isMulti = state.mode === 'MULTI_HOST' || state.mode === 'MULTI_GUEST';
+  if (!isMulti) return true;
+
+  if (player.id !== state.myPlayerId) return false;
+  if (state.phase === 'PHASE_1') {
+    const rec = state.phase1Done[player.id];
+    return !(rec && rec.acted);
+  }
+  if (state.phase === 'PHASE_2') {
+    const activeP = state.players[state.activePlayerIdx];
+    return Boolean(activeP && player.id === activeP.id);
+  }
+  return false;
 }
 
 export function getCurrentTempPick(state: GameState): CellPick | null {
   const player = state.players[state.viewingPlayerIdx];
   if (!player) return null;
+  const isMulti = state.mode === 'MULTI_HOST' || state.mode === 'MULTI_GUEST';
+
+  if (isMulti) {
+    if (player.id === state.myPlayerId) {
+      if (
+        state.phase === 'PHASE_1' &&
+        !(state.phase1Done[player.id] && state.phase1Done[player.id].acted)
+      ) {
+        return state.localTempPick;
+      }
+      if (
+        state.phase === 'PHASE_2' &&
+        state.players[state.activePlayerIdx] &&
+        player.id === state.players[state.activePlayerIdx].id
+      ) {
+        return state.localTempPick;
+      }
+    }
+    if (
+      state.phase === 'PHASE_1' &&
+      state.phase1Done[player.id] &&
+      !state.phase1Done[player.id].acted
+    ) {
+      return state.phase1Done[player.id].pick;
+    }
+    if (
+      state.phase === 'PHASE_2' &&
+      state.players[state.activePlayerIdx] &&
+      player.id === state.players[state.activePlayerIdx].id
+    ) {
+      return state.phase2Pick;
+    }
+    return null;
+  }
+
   if (state.phase === 'PHASE_1') {
     const rec = state.phase1Done[player.id];
     return rec ? rec.pick : null;
@@ -627,10 +676,29 @@ export function getValidCellsForCurrentPhase(
 export function buildGameStatePayload(
   state: GameState,
   forPlayerId: number,
-  event: unknown = null,
+  event: GameStateEvent | null = null,
   transport = 'NONE',
   roomCode = '',
 ): SerializedGameStatePayload {
+  const clonedPhase1Done: Record<number, Phase1Record> = {};
+  for (const [k, v] of Object.entries(state.phase1Done || {})) {
+    clonedPhase1Done[Number(k)] = {
+      acted: Boolean(v.acted),
+      pick: v.pick ? { row: v.pick.row, idx: v.pick.idx } : null,
+    };
+  }
+
+  const clonedNotices: Record<number, LockLoserFeedback> = {};
+  for (const [k, v] of Object.entries(state.lockArbitrationNotices || {})) {
+    if (!v) continue;
+    clonedNotices[Number(k)] = {
+      ...v,
+      remainingMoves: Array.isArray(v.remainingMoves)
+        ? v.remainingMoves.map((m) => ({ ...m }))
+        : [],
+    };
+  }
+
   return {
     type: 'GAME_STATE',
     transport,
@@ -658,12 +726,12 @@ export function buildGameStatePayload(
     dice: { ...state.dice },
     lockedRows: { ...state.lockedRows },
     lockedBy: normalizeLockedBy(state.lockedBy),
-    lockArbitrationNotices: state.lockArbitrationNotices || {},
-    phase1Done: state.phase1Done,
-    activeCrossedInPhase1: state.activeCrossedInPhase1,
-    phase2Pick: state.phase2Pick,
-    victoryReason: state.victoryReason,
-    journal: state.journal.slice(-40),
+    lockArbitrationNotices: clonedNotices,
+    phase1Done: clonedPhase1Done,
+    activeCrossedInPhase1: Boolean(state.activeCrossedInPhase1),
+    phase2Pick: state.phase2Pick ? { ...state.phase2Pick } : null,
+    victoryReason: state.victoryReason || '',
+    journal: state.journal.slice(-40).map((entry) => ({ ...entry })),
     event,
   };
 }

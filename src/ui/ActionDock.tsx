@@ -13,6 +13,8 @@ export interface ActionDockProps {
   onUndoPick: () => void;
   onConfirmPhase1: () => void;
   onConfirmPhase2: () => void;
+  onSkipOfflineP1?: () => void;
+  onBackToMySheet?: () => void;
   onShowVictoryModal: () => void;
 }
 
@@ -23,12 +25,16 @@ export function ActionDock({
   onUndoPick,
   onConfirmPhase1,
   onConfirmPhase2,
+  onSkipOfflineP1,
+  onBackToMySheet,
   onShowVictoryModal,
 }: ActionDockProps) {
   const activePlayer = state.players[state.activePlayerIdx];
   const viewingPlayer = state.players[state.viewingPlayerIdx];
   if (!activePlayer || !viewingPlayer) return null;
 
+  const isMulti = state.mode === 'MULTI_HOST' || state.mode === 'MULTI_GUEST';
+  const isMyTurn = !isMulti || activePlayer.id === state.myPlayerId;
   const activeAv = getPlayerAvatar(activePlayer);
   const activeDisp = formatPlayerDisplayName(activePlayer, state.players);
   const viewingDisp = formatPlayerDisplayName(viewingPlayer, state.players);
@@ -61,7 +67,7 @@ export function ActionDock({
           <span>🤖</span> {activeAv.emoji} {activeDisp} (IA) prépare son lancer...
         </button>
       );
-    } else {
+    } else if (isMyTurn) {
       content = (
         <button
           id="dock-btn-roll"
@@ -69,7 +75,17 @@ export function ActionDock({
           onClick={onRoll}
           className="btn-3d btn-gold w-full py-3.5 sm:py-4 rounded-2xl font-display font-bold text-lg sm:text-xl flex items-center justify-center gap-2"
         >
-          <span>🎲</span> LANCER LES DÉS ({activeDisp})
+          <span>🎲</span> LANCER LES DÉS{!isMulti ? ` (${activeDisp})` : ' !'}
+        </button>
+      );
+    } else {
+      content = (
+        <button
+          type="button"
+          disabled
+          className="btn-3d btn-slate w-full py-3.5 sm:py-4 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2"
+        >
+          <span>⏳</span> Au tour de {activeAv.emoji} {activeDisp} de lancer...
         </button>
       );
     }
@@ -84,7 +100,86 @@ export function ActionDock({
       </button>
     );
   } else if (state.phase === 'PHASE_1') {
-    if (viewingPlayer.isBot) {
+    if (isMulti) {
+      const myRec = state.phase1Done[state.myPlayerId];
+      const doneCount = state.players.filter(
+        (p) => state.phase1Done[p.id] && state.phase1Done[p.id].acted,
+      ).length;
+      const totalCount = state.players.length;
+      const hasOfflineWaiting =
+        state.mode === 'MULTI_HOST' &&
+        state.players.some(
+          (p) =>
+            p.connected === false && !(state.phase1Done[p.id] && state.phase1Done[p.id].acted),
+        );
+
+      if (myRec && myRec.acted) {
+        content = (
+          <>
+            <button
+              type="button"
+              disabled
+              className="btn-3d btn-slate flex-1 py-3.5 rounded-2xl font-display font-bold text-sm sm:text-base"
+            >
+              ✅ Validé ! En attente ({doneCount}/{totalCount})...
+            </button>
+            {hasOfflineWaiting && onSkipOfflineP1 && (
+              <button
+                id="dock-btn-skip-offline"
+                type="button"
+                onClick={onSkipOfflineP1}
+                className="btn-3d btn-danger px-3.5 py-3.5 rounded-2xl font-bold text-xs shrink-0"
+              >
+                ⏭️ Passer absents
+              </button>
+            )}
+          </>
+        );
+      } else if (state.viewingPlayerIdx !== state.myPlayerId) {
+        content = (
+          <button
+            id="dock-btn-goto-mine"
+            type="button"
+            onClick={onBackToMySheet}
+            className="btn-3d btn-gold w-full py-3.5 rounded-2xl font-display font-bold text-base"
+          >
+            👈 Revenir à ma fiche pour l&apos;Action 1
+          </button>
+        );
+      } else if (state.localTempPick) {
+        content = (
+          <>
+            <button
+              id="dock-btn-undo"
+              type="button"
+              onClick={onUndoPick}
+              className="btn-3d btn-slate px-4 py-3.5 rounded-2xl font-bold text-sm shrink-0"
+            >
+              ↩️ Annuler
+            </button>
+            <button
+              id="dock-btn-confirm-p1"
+              type="button"
+              onClick={onConfirmPhase1}
+              className="btn-3d btn-emerald flex-1 py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg"
+            >
+              ✅ Valider ({doneCount}/{totalCount})
+            </button>
+          </>
+        );
+      } else {
+        content = (
+          <button
+            id="dock-btn-confirm-p1"
+            type="button"
+            onClick={onConfirmPhase1}
+            className="btn-3d btn-slate w-full py-3.5 rounded-2xl font-display font-bold text-base sm:text-lg"
+          >
+            ⏭️ Passer les dés blancs ({doneCount}/{totalCount})
+          </button>
+        );
+      }
+    } else if (viewingPlayer.isBot) {
       const vpAv = getPlayerAvatar(viewingPlayer);
       content = (
         <button
@@ -162,18 +257,31 @@ export function ActionDock({
       }
     }
   } else if (state.phase === 'PHASE_2') {
-    if (activePlayer.isBot) {
+    if (activePlayer.isBot || (isMulti && !isMyTurn)) {
       content = (
         <button
           type="button"
           disabled
           className="btn-3d btn-slate w-full py-3.5 rounded-2xl font-display font-bold text-base"
         >
-          🤖 {activeAv.emoji} {activeDisp} (IA) joue Blanc + Couleur...
+          {activePlayer.isBot ? '🤖' : '🎨'} {activeAv.emoji} {activeDisp}
+          {activePlayer.isBot ? ' (IA)' : ''} joue Blanc + Couleur...
+        </button>
+      );
+    } else if (isMulti && state.viewingPlayerIdx !== state.myPlayerId) {
+      content = (
+        <button
+          id="dock-btn-goto-mine"
+          type="button"
+          onClick={onBackToMySheet}
+          className="btn-3d btn-gold w-full py-3.5 rounded-2xl font-display font-bold text-base"
+        >
+          👈 Revenir à ma fiche (Action 2)
         </button>
       );
     } else {
-      const hasPick = Boolean(state.phase2Pick);
+      const currentPick = isMulti ? state.localTempPick : state.phase2Pick;
+      const hasPick = Boolean(currentPick);
       const willTakePenalty = !hasPick && !state.activeCrossedInPhase1;
 
       if (state.mode === 'MANUAL' && !hasPick) {

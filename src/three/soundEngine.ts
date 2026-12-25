@@ -141,6 +141,9 @@ export const soundEngine = new SoundEngineController();
 export function vibrate(pattern: number | number[]): void {
   try {
     if (typeof navigator !== 'undefined' && navigator.vibrate) {
+      const activation = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } })
+        .userActivation;
+      if (activation && !activation.hasBeenActive) return;
       navigator.vibrate(pattern);
     }
   } catch {

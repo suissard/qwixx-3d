@@ -1,4 +1,4 @@
-import { GameProvider, useGame } from './app/GameContext';
+import { GameProvider, useGame, type NetProviderOptions } from './app/GameContext';
 import {
   canInteractWithViewedSheet,
   formatPlayerDisplayName,
@@ -14,19 +14,25 @@ import { GameHeader } from './ui/GameHeader';
 import { GameJournal } from './ui/GameJournal';
 import { ManualAllSheets } from './ui/ManualAllSheets';
 import { ManualDiceSection } from './ui/ManualDiceSection';
+import { OfflineSetupPanel } from './ui/OfflineSetupPanel';
+import { PasteCodeModal } from './ui/PasteCodeModal';
 import { PlayerStatusStrip } from './ui/PlayerStatusStrip';
 import { ProfileModal } from './ui/ProfileModal';
+import { QrScannerModal } from './ui/QrScannerModal';
 import { RulesModal } from './ui/RulesModal';
 import { Scorecard } from './ui/Scorecard';
 import { SelfTestOverlay } from './ui/SelfTestOverlay';
 import { SetupScreen } from './ui/SetupScreen';
 import { ToastBanner } from './ui/ToastBanner';
 import { VictoryModal } from './ui/VictoryModal';
+import { WifiSetupPanel } from './ui/WifiSetupPanel';
 
 function GameShell() {
   const {
     setup,
     state,
+    net,
+    wifiCodeInput,
     toast,
     soundEnabled,
     rollRequestId,
@@ -35,6 +41,8 @@ function GameShell() {
     rulesOpen,
     profileOpen,
     confirmQuitOpen,
+    qrScanner,
+    pasteModal,
     storageAvailable,
     currentDeviceProfile,
     selectTab,
@@ -47,8 +55,36 @@ function GameShell() {
     setAiSpeed,
     toggleAiSpeed,
     startGame,
+    startMultiHostGame,
+    setWifiCodeInput,
+    cycleNetworkProfileAvatar,
+    changeNetworkProfileName,
+    commitNetworkProfileName,
+    createWifiHost,
+    joinWifiRoom,
+    startWifiQrScan,
+    cancelWifiPairing,
+    retryWifiPairing,
+    copyWifiShare,
+    getWifiShareInfo,
+    initOfflineHost,
+    createOfflineOffer,
+    cancelOfflinePair,
+    copyOfflineOffer,
+    scanOfflineAnswer,
+    pasteOfflineAnswer,
+    scanOfflineOfferAsGuest,
+    copyOfflineAnswer,
+    addLobbyBot,
+    removeLobbyBot,
+    disconnectNetwork,
+    closeQrScanner,
+    closePasteModal,
     requestRoll,
     finishRoll,
+    emitDiceFrame,
+    emitDiceFinal,
+    registerDiceRemoteBridge,
     setManualDie,
     undoManualDie,
     clearManualDice,
@@ -59,9 +95,11 @@ function GameShell() {
     undoPick,
     confirmPhase1,
     confirmPhase2,
+    skipOfflinePhase1,
     applyLockLoserAlt,
     toggleWhiteDieP2,
     selectViewingPlayer,
+    backToMySheet,
     dismissManualRefusal,
     dismissLockLoser,
     toggleJournal,
@@ -74,9 +112,16 @@ function GameShell() {
     saveDeviceProfile,
   } = useGame();
 
+  const isMulti = state.mode === 'MULTI_HOST' || state.mode === 'MULTI_GUEST';
+  const isMultiGuest = state.mode === 'MULTI_GUEST';
   const activePlayer = state.players[state.activePlayerIdx];
-  const myPlayer = state.players.find((p) => p.id === 0) || state.players[0];
+  const myPlayer =
+    state.players.find((p) => p.id === (isMulti ? state.myPlayerId : 0)) || state.players[0];
   const isManual = state.mode === 'MANUAL';
+  const canRollByTap = Boolean(
+    activePlayer && !activePlayer.isBot && (!isMulti || activePlayer.id === state.myPlayerId),
+  );
+  const wifiShare = getWifiShareInfo();
 
   return (
     <>
@@ -98,6 +143,50 @@ function GameShell() {
           onStartManual={() => startGame('MANUAL')}
           onOpenProfile={() => setProfileOpen(true)}
           onOpenRules={() => setRulesOpen(true)}
+          wifiPanel={
+            <WifiSetupPanel
+              profile={setup.wifiProfile}
+              net={net}
+              shareUrl={wifiShare.url}
+              isWebUrl={wifiShare.isWebUrl}
+              codeInput={wifiCodeInput}
+              onChangeCodeInput={setWifiCodeInput}
+              onCycleProfileAvatar={cycleNetworkProfileAvatar}
+              onChangeProfileName={changeNetworkProfileName}
+              onCommitProfileName={commitNetworkProfileName}
+              onCreateHost={createWifiHost}
+              onJoinRoom={joinWifiRoom}
+              onStartQrScan={startWifiQrScan}
+              onCancelPairing={cancelWifiPairing}
+              onRetryPairing={retryWifiPairing}
+              onCopyShare={copyWifiShare}
+              onAddBot={addLobbyBot}
+              onRemoveBot={removeLobbyBot}
+              onStartMultiHost={startMultiHostGame}
+              onDisconnect={disconnectNetwork}
+            />
+          }
+          offlinePanel={
+            <OfflineSetupPanel
+              profile={setup.offlineProfile}
+              net={net}
+              onCycleProfileAvatar={cycleNetworkProfileAvatar}
+              onChangeProfileName={changeNetworkProfileName}
+              onCommitProfileName={commitNetworkProfileName}
+              onInitHost={initOfflineHost}
+              onCreateOffer={createOfflineOffer}
+              onCancelPair={cancelOfflinePair}
+              onCopyOffer={copyOfflineOffer}
+              onScanAnswer={scanOfflineAnswer}
+              onPasteAnswer={pasteOfflineAnswer}
+              onScanOfferAsGuest={scanOfflineOfferAsGuest}
+              onCopyAnswer={copyOfflineAnswer}
+              onAddBot={addLobbyBot}
+              onRemoveBot={removeLobbyBot}
+              onStartMultiHost={startMultiHostGame}
+              onDisconnect={disconnectNetwork}
+            />
+          }
         />
       ) : (
         <main
@@ -110,6 +199,10 @@ function GameShell() {
             hasBot={state.players.some((p) => p.isBot)}
             aiSpeed={setup.aiSpeed}
             soundEnabled={soundEnabled}
+            isMulti={isMulti}
+            isMultiGuest={isMultiGuest}
+            netTransport={net.transport}
+            roomCode={net.roomCode}
             onToggleAiSpeed={toggleAiSpeed}
             onOpenProfile={() => setProfileOpen(true)}
             onToggleSound={toggleSound}
@@ -124,6 +217,9 @@ function GameShell() {
             phase={state.phase}
             phase1Done={state.phase1Done}
             currentTempPick={getCurrentTempPick(state)}
+            phase2Pick={state.phase2Pick}
+            isMulti={isMulti}
+            myPlayerId={state.myPlayerId}
             onSelectPlayer={selectViewingPlayer}
           />
 
@@ -144,13 +240,17 @@ function GameShell() {
               activePlayerName={
                 activePlayer ? formatPlayerDisplayName(activePlayer, state.players) : ''
               }
-              canRollByTap={Boolean(activePlayer && !activePlayer.isBot)}
+              canRollByTap={canRollByTap}
+              isMulti={isMulti}
               rollRequestId={rollRequestId}
               selectedWhiteDieForP2={state.selectedWhiteDieForP2}
               canFilterP2={state.phase === 'PHASE_2' && canInteractWithViewedSheet(state)}
               onRequestRoll={() => requestRoll(false)}
               onRollSettled={finishRoll}
               onToggleWhiteDie={toggleWhiteDieP2}
+              onEmitDiceFrame={emitDiceFrame}
+              onEmitDiceFinal={emitDiceFinal}
+              onRegisterRemoteBridge={registerDiceRemoteBridge}
             />
           )}
 
@@ -163,6 +263,7 @@ function GameShell() {
             onApplyLockLoserAlt={applyLockLoserAlt}
             onDismissManualRefusal={dismissManualRefusal}
             onDismissLockLoser={dismissLockLoser}
+            onBackToMySheet={backToMySheet}
           />
 
           {isManual && (
@@ -183,10 +284,27 @@ function GameShell() {
             onUndoPick={undoPick}
             onConfirmPhase1={confirmPhase1}
             onConfirmPhase2={confirmPhase2}
+            onSkipOfflineP1={skipOfflinePhase1}
+            onBackToMySheet={backToMySheet}
             onShowVictoryModal={openVictoryModal}
           />
         </main>
       )}
+
+      <QrScannerModal
+        open={qrScanner.open}
+        title={qrScanner.title}
+        onDetected={qrScanner.onDetected}
+        onFallbackPaste={qrScanner.onFallbackPaste}
+        onClose={() => closeQrScanner(true)}
+      />
+
+      <PasteCodeModal
+        open={pasteModal.open}
+        title={pasteModal.title}
+        onSubmit={pasteModal.onSubmit}
+        onClose={closePasteModal}
+      />
 
       <ProfileModal
         open={profileOpen}
@@ -200,7 +318,11 @@ function GameShell() {
         open={state.victoryModalOpen}
         reasonText={state.victoryReason}
         players={state.players}
-        onReplaySame={() => startGame(state.mode === 'MANUAL' ? 'MANUAL' : 'LOCAL')}
+        isMultiGuest={isMultiGuest}
+        onReplaySame={() => {
+          if (state.mode === 'MULTI_HOST') startMultiHostGame();
+          else startGame(state.mode === 'MANUAL' ? 'MANUAL' : 'LOCAL');
+        }}
         onReturnSetup={returnToSetup}
       />
 
@@ -224,9 +346,9 @@ function isSelfTestMode(): boolean {
   }
 }
 
-export function App() {
+export function App({ netOptions }: { netOptions?: NetProviderOptions } = {}) {
   return (
-    <GameProvider>
+    <GameProvider netOptions={netOptions}>
       <GameShell />
       <SelfTestOverlay enabled={isSelfTestMode()} />
     </GameProvider>

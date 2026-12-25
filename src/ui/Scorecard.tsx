@@ -26,6 +26,7 @@ export interface ScorecardProps {
   onApplyLockLoserAlt: (loserId: number, row: RowKey, idx: number) => void;
   onDismissManualRefusal: () => void;
   onDismissLockLoser: () => void;
+  onBackToMySheet?: () => void;
 }
 
 const SCORE_LEGEND = [
@@ -52,12 +53,15 @@ export function Scorecard({
   onApplyLockLoserAlt,
   onDismissManualRefusal,
   onDismissLockLoser,
+  onBackToMySheet,
 }: ScorecardProps) {
   const player = state.players[state.viewingPlayerIdx];
   const activePlayer = state.players[state.activePlayerIdx];
   if (!player || !activePlayer) return null;
 
+  const isMulti = state.mode === 'MULTI_HOST' || state.mode === 'MULTI_GUEST';
   const isViewingActive = player.id === activePlayer.id;
+  const isPeekingOther = isMulti && player.id !== state.myPlayerId;
   const tempPick = getCurrentTempPick(state);
   const validMap = getValidCellsForCurrentPhase(state, player);
   const av = getPlayerAvatar(player);
@@ -67,7 +71,7 @@ export function Scorecard({
 
   const notices = state.lockArbitrationNotices || {};
   let activeNotice = notices[player.id] || null;
-  if (!activeNotice) {
+  if (!activeNotice && !isMulti) {
     const anyKey = Object.keys(notices).find((k) => {
       const n = notices[Number(k)];
       return n && !n.consumed;
@@ -82,7 +86,7 @@ export function Scorecard({
     });
   }
 
-  let roleBadgeText = 'Action 1';
+  let roleBadgeText = isMulti ? 'Adversaire' : 'Action 1';
   let roleBadgeClass =
     'px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-sky-400/20 text-sky-300 border border-sky-400/35';
   if (player.isBot) {
@@ -94,10 +98,16 @@ export function Scorecard({
     roleBadgeText = 'Joueur actif';
     roleBadgeClass =
       'px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-amber-400/20 text-amber-300 border border-amber-400/35';
+  } else if (isMulti && player.id === state.myPlayerId) {
+    roleBadgeText = 'Ma fiche';
+    roleBadgeClass =
+      'px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wide bg-emerald-400/20 text-emerald-300 border border-emerald-400/35';
   }
 
   let instructionText = 'Partie terminée !';
-  if (state.phase === 'MANUAL_INPUT') {
+  if (isPeekingOther) {
+    instructionText = `Score actuel : ${getTotalScore(player, tempPick)} pts (consultation)`;
+  } else if (state.phase === 'MANUAL_INPUT') {
     instructionText = isViewingActive
       ? 'Saisissez les valeurs des vrais dés ci-dessus.'
       : `En attente de la saisie de ${activeDisp}...`;
@@ -108,8 +118,11 @@ export function Scorecard({
   } else if (state.phase === 'ROLLING') {
     instructionText = 'Croisez les doigts !';
   } else if (state.phase === 'PHASE_1') {
+    const rec = state.phase1Done[player.id];
     const wSum = state.dice.white1 + state.dice.white2;
-    if (tempPick) {
+    if (isMulti && rec && rec.acted) {
+      instructionText = 'Choix validé ! En attente des autres joueurs...';
+    } else if (tempPick) {
       instructionText = `Super ! Validez ou touchez une autre case ${wSum}.`;
     } else if (validMap.size > 0) {
       let priorityHint = '';
@@ -172,6 +185,26 @@ export function Scorecard({
           shakeKey > 0 ? 'animate-shake' : sheetEnterKey ? 'sheet-enter' : ''
         }`}
       >
+        {/* Bannière consultation fiche adverse en multijoueur */}
+        {isPeekingOther && (
+          <div
+            id="peek-banner"
+            className="mb-2 px-2.5 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-between gap-2 text-xs"
+          >
+            <span className="text-sky-200 font-semibold truncate">
+              👁️ Aperçu de la fiche d&apos;un autre joueur
+            </span>
+            <button
+              id="btn-back-my-sheet"
+              type="button"
+              onClick={onBackToMySheet}
+              className="btn-3d px-2.5 py-1 rounded-lg bg-sky-500 text-white font-bold text-[11px] shrink-0"
+            >
+              Ma fiche
+            </button>
+          </div>
+        )}
+
         {/* Bannière refus explicite verrouillage (Mode Saisie) */}
         {state.mode === 'MANUAL' && Boolean(state.manualRefusalMessage) && (
           <div

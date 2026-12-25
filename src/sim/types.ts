@@ -220,9 +220,44 @@ export type GameEffect =
   | { type: 'PENALTY_SHAKE' }
   | { type: 'VICTORY_FX' };
 
+export type GameStateEvent =
+  | { kind: 'GAME_START'; firstName: string }
+  | { kind: 'ROLL_START' }
+  | { kind: 'PHASE_1_START' }
+  | { kind: 'LOCK'; lockedNames?: string[]; lockInfos?: LockCelebrationItem[] }
+  | { kind: 'PHASE_2_START' }
+  | { kind: 'PENALTY'; actorName: string }
+  | { kind: 'NEXT_TURN' }
+  | { kind: 'VICTORY' };
+
+export interface DiceFramePose {
+  id: DieKey;
+  v: number;
+  p: [number, number, number];
+  q: [number, number, number, number];
+}
+
+export interface NetOutboxEntry {
+  seq: number;
+  event: GameStateEvent | null;
+}
+
+export interface LobbyPlayerSpec {
+  id: number;
+  token: string;
+  name: string;
+  emoji: string;
+  avatarIdx: number;
+  isHost: boolean;
+  isBot?: boolean;
+  botLevel?: AiLevel;
+  connected: boolean;
+}
+
 export interface GameState {
   screen: 'SETUP' | 'GAME';
   mode: GameMode;
+  myPlayerId: number;
   players: PlayerData[];
   activePlayerIdx: number;
   viewingPlayerIdx: number;
@@ -256,6 +291,12 @@ export interface GameState {
   aiSeed: number;
   /** Pending one-shot UI/audio/FX effects produced by the last reducer transition. */
   lastEffects: GameEffect[];
+  /** Pending network events produced by the last authoritative host transition. */
+  lastNetEvents: Array<GameStateEvent | null>;
+  /** Monotonic sequence counter for authoritative host broadcasts (prevents drops under batching). */
+  netSeq: number;
+  /** Bounded ring buffer of sequenced host broadcast events drained by GameContext. */
+  netOutbox: NetOutboxEntry[];
 }
 
 export interface SerializedGameStatePayload {
@@ -286,5 +327,5 @@ export interface SerializedGameStatePayload {
   phase2Pick: CellPick | null;
   victoryReason: string;
   journal: JournalEntry[];
-  event: unknown;
+  event: GameStateEvent | null;
 }
