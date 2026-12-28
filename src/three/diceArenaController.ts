@@ -57,7 +57,9 @@ export class DiceArenaController {
   private readonly trayHalfD = 2.6;
   private readonly dieSize = 0.98;
   private lastFrameTime = 0;
+  private lastRafTimestamp = 0;
   private rafId: number | null = null;
+  private rollWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
   private wrapper: HTMLElement | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private cleanupListeners: Array<() => void> = [];
@@ -163,6 +165,7 @@ export class DiceArenaController {
 
   dispose(): void {
     this.disposed = true;
+    this.clearRollWatchdog();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -314,9 +317,120 @@ export class DiceArenaController {
         d.body.quaternion.w,
       );
     });
+
+    this.scheduleRollWatchdog();
+  }
+
+  private clearRollWatchdog(): void {
+    if (this.rollWatchdogTimer !== null) {
+      clearTimeout(this.rollWatchdogTimer);
+      this.rollWatchdogTimer = null;
+    }
+  }
+
+  private stepLocalRollPhysics(dt: number): boolean {
+    if (!this.world) return true;
+    this.world.step(1 / 60, dt, 4);
+    let allSettled = true;
+    this.diceList.forEach((d) => {
+      if (!d.active) return;
+      d.body.position.x = Math.max(
+        -this.trayHalfW + 0.55,
+        Math.min(this.trayHalfW - 0.55, d.body.position.x),
+      );
+      d.body.position.z = Math.max(
+        -this.trayHalfD + 0.55,
+        Math.min(this.trayHalfD - 0.55, d.body.position.z),
+      );
+      if (d.body.position.y < this.dieSize / 2) d.body.position.y = this.dieSize / 2;
+
+      d.mesh.position.set(d.body.position.x, d.body.position.y, d.body.position.z);
+      d.mesh.quaternion.set(
+        d.body.quaternion.x,
+        d.body.quaternion.y,
+        d.body.quaternion.z,
+        d.body.quaternion.w,
+      );
+
+      const linSpeed = d.body.velocity.length();
+      const angSpeed = d.body.angularVelocity.length();
+      if (linSpeed > 0.1 || angSpeed > 0.15 || d.body.position.y > this.dieSize * 0.72) {
+        allSettled = false;
+      }
+    });
+    return allSettled;
+  }
+
+  private finishLocalRoll(): void {
+    if (!this.isRolling) return;
+    this.clearRollWatchdog();
+    this.isRolling = false;
+    const results: Partial<DiceValues> = {};
+    this.diceList.forEach((d) => {
+      if (!d.active) return;
+      d.body.velocity.set(0, 0, 0);
+      d.body.angularVelocity.set(0, 0, 0);
+      const read = this.readTopFace(d);
+      d.value = read.value;
+      d.snapTargetQuat = this.computeUprightSnapQuaternion(d, read.localNormal);
+      results[d.id] = read.value;
+    });
+
+    soundEngine.playDiceSettled();
+    vibrate(16);
+
+    if (this.onFinalEmitCallback) {
+      const finalCb = this.onFinalEmitCallback;
+      this.onFinalEmitCallback = null;
+      this.onFrameEmitCallback = null;
+      finalCb(this.captureDiceFrames(true));
+    } else {
+      this.onFrameEmitCallback = null;
+    }
+
+    if (this.onSettledCallback) {
+      const cb = this.onSettledCallback;
+      this.onSettledCallback = null;
+      cb(results);
+    }
+  }
+
+  private scheduleRollWatchdog(): void {
+    this.clearRollWatchdog();
+    if (!this.isRolling || this.disposed) return;
+    this.rollWatchdogTimer = setTimeout(() => {
+      this.rollWatchdogTimer = null;
+      if (!this.isRolling || this.disposed) return;
+
+      const now = performance.now();
+      const isHidden =
+        typeof document !== 'undefined' && document.visibilityState === 'hidden';
+      const rafStalled = now - this.lastRafTimestamp > 300;
+
+      if (isHidden || rafStalled) {
+        // Lorsque l'onglet hôte est en arrière-plan, requestAnimationFrame est suspendu :
+        // on avance la physique Cannon-es par paliers bornés pour garantir un tirage autoritaire.
+        let allSettled = false;
+        for (let step = 0; step < 30; step++) {
+          allSettled = this.stepLocalRollPhysics(1 / 60);
+          if (allSettled) break;
+        }
+        if (this.onFrameEmitCallback) {
+          this.onFrameEmitCallback(this.captureDiceFrames(false));
+        }
+        const elapsed = performance.now() - this.rollStartTime;
+        if (allSettled || elapsed > 2000) {
+          this.finishLocalRoll();
+          return;
+        }
+      }
+
+      this.scheduleRollWatchdog();
+    }, 350);
   }
 
   startRemoteRoll(): void {
+    this.clearRollWatchdog();
     this.isRolling = false;
     this.remoteRolling = true;
     this.rollStartTime = performance.now();
@@ -745,53 +859,32 @@ export class DiceArenaController {
 
   private update(timestamp: number): void {
     if (!this.renderer || !this.scene || !this.camera || !this.world) return;
+    this.lastRafTimestamp = performance.now();
     const dt = Math.min(0.05, (timestamp - (this.lastFrameTime || timestamp)) / 1000);
     this.lastFrameTime = timestamp;
-
-    if (this.isRolling) {
-      this.world.step(1 / 60, dt, 4);
-    }
 
     let allSettled = true;
     const elapsed = timestamp - this.rollStartTime;
 
+    if (this.isRolling) {
+      allSettled = this.stepLocalRollPhysics(dt);
+    }
+
     this.diceList.forEach((d) => {
       if (!d.active) return;
 
-      if (this.isRolling) {
-        d.body.position.x = Math.max(
-          -this.trayHalfW + 0.55,
-          Math.min(this.trayHalfW - 0.55, d.body.position.x),
-        );
-        d.body.position.z = Math.max(
-          -this.trayHalfD + 0.55,
-          Math.min(this.trayHalfD - 0.55, d.body.position.z),
-        );
-        if (d.body.position.y < this.dieSize / 2) d.body.position.y = this.dieSize / 2;
-
-        d.mesh.position.set(d.body.position.x, d.body.position.y, d.body.position.z);
-        d.mesh.quaternion.set(
-          d.body.quaternion.x,
-          d.body.quaternion.y,
-          d.body.quaternion.z,
-          d.body.quaternion.w,
-        );
-
-        const linSpeed = d.body.velocity.length();
-        const angSpeed = d.body.angularVelocity.length();
-        if (linSpeed > 0.1 || angSpeed > 0.15 || d.body.position.y > this.dieSize * 0.72) {
-          allSettled = false;
+      if (!this.isRolling) {
+        if (this.remoteRolling) {
+          if (d.remotePos) d.mesh.position.lerp(d.remotePos, 0.45);
+          if (d.remoteQuat) d.mesh.quaternion.slerp(d.remoteQuat, 0.45);
+        } else if (d.snapTargetQuat) {
+          d.mesh.quaternion.slerp(d.snapTargetQuat, 0.22);
+          if (d.remotePos) {
+            d.mesh.position.x += (d.remotePos.x - d.mesh.position.x) * 0.22;
+            d.mesh.position.z += (d.remotePos.z - d.mesh.position.z) * 0.22;
+          }
+          d.mesh.position.y += (this.dieSize / 2 - d.mesh.position.y) * 0.22;
         }
-      } else if (this.remoteRolling) {
-        if (d.remotePos) d.mesh.position.lerp(d.remotePos, 0.45);
-        if (d.remoteQuat) d.mesh.quaternion.slerp(d.remoteQuat, 0.45);
-      } else if (d.snapTargetQuat) {
-        d.mesh.quaternion.slerp(d.snapTargetQuat, 0.22);
-        if (d.remotePos) {
-          d.mesh.position.x += (d.remotePos.x - d.mesh.position.x) * 0.22;
-          d.mesh.position.z += (d.remotePos.z - d.mesh.position.z) * 0.22;
-        }
-        d.mesh.position.y += (this.dieSize / 2 - d.mesh.position.y) * 0.22;
       }
 
       d.ring.position.set(d.mesh.position.x, 0.02, d.mesh.position.z);
@@ -807,35 +900,7 @@ export class DiceArenaController {
     }
 
     if (this.isRolling && ((elapsed > 550 && allSettled) || elapsed > 2300)) {
-      this.isRolling = false;
-      const results: Partial<DiceValues> = {};
-      this.diceList.forEach((d) => {
-        if (!d.active) return;
-        d.body.velocity.set(0, 0, 0);
-        d.body.angularVelocity.set(0, 0, 0);
-        const read = this.readTopFace(d);
-        d.value = read.value;
-        d.snapTargetQuat = this.computeUprightSnapQuaternion(d, read.localNormal);
-        results[d.id] = read.value;
-      });
-
-      soundEngine.playDiceSettled();
-      vibrate(16);
-
-      if (this.onFinalEmitCallback) {
-        const finalCb = this.onFinalEmitCallback;
-        this.onFinalEmitCallback = null;
-        this.onFrameEmitCallback = null;
-        finalCb(this.captureDiceFrames(true));
-      } else {
-        this.onFrameEmitCallback = null;
-      }
-
-      if (this.onSettledCallback) {
-        const cb = this.onSettledCallback;
-        this.onSettledCallback = null;
-        cb(results);
-      }
+      this.finishLocalRoll();
     }
 
     this.camOrbit.yaw += (this.camOrbit.targetYaw - this.camOrbit.yaw) * 0.1;
