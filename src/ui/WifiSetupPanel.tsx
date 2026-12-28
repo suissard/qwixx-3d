@@ -16,6 +16,8 @@ export interface WifiSetupPanelProps {
   onCommitProfileName: (name: string) => void;
   onCreateHost: () => void;
   onJoinRoom: (code: string) => void;
+  onResumeSavedGame?: () => void;
+  onAbandonSavedGame?: () => void;
   onStartQrScan: () => void;
   onCancelPairing: () => void;
   onRetryPairing: () => void;
@@ -45,6 +47,8 @@ export function WifiSetupPanel({
   onCommitProfileName,
   onCreateHost,
   onJoinRoom,
+  onResumeSavedGame,
+  onAbandonSavedGame,
   onStartQrScan,
   onCancelPairing,
   onRetryPairing,
@@ -105,6 +109,43 @@ export function WifiSetupPanel({
       {/* Vue Choix Wi-Fi */}
       {net.wifiSubView === 'CHOICE' && (
         <div id="wifi-choice-view" className="space-y-2 sm:space-y-3.5">
+          {net.savedSession && net.savedSession.inGame !== false && onResumeSavedGame && (
+            <div
+              id="wifi-resume-card"
+              className="bg-emerald-500/15 border border-emerald-400/45 rounded-2xl p-2.5 sm:p-3 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-display font-bold text-emerald-200 leading-tight">
+                    Reprendre la partie en cours
+                  </div>
+                  <div className="text-[11px] text-slate-300 leading-tight mt-0.5">
+                    Salle <span className="font-bold text-amber-300">{net.savedSession.code}</span>{' '}
+                    • Siège #{net.savedSession.playerId + 1}
+                  </div>
+                </div>
+                {onAbandonSavedGame && (
+                  <button
+                    id="btn-wifi-abandon-saved"
+                    type="button"
+                    onClick={onAbandonSavedGame}
+                    className="btn-3d btn-slate px-2 py-1 rounded-xl text-[11px] font-bold shrink-0"
+                  >
+                    ✕ Abandonner
+                  </button>
+                )}
+              </div>
+              <button
+                id="btn-wifi-resume"
+                type="button"
+                onClick={onResumeSavedGame}
+                className="btn-3d btn-emerald w-full py-2 sm:py-2.5 rounded-xl font-display font-bold text-sm sm:text-base flex items-center justify-center gap-1.5"
+              >
+                <span>🔄</span> Reprendre la partie
+              </button>
+            </div>
+          )}
+
           <div>
             <label className="block text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1 sm:mb-1.5">
               Votre profil (touchez l&apos;avatar)

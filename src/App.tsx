@@ -9,6 +9,7 @@ import {
 import { DiceArena3D } from './three/DiceArena3D';
 import { ActionDock } from './ui/ActionDock';
 import { ConfirmQuitModal } from './ui/ConfirmQuitModal';
+import { FailoverBanner } from './ui/FailoverBanner';
 import { FxCanvas } from './ui/FxCanvas';
 import { GameHeader } from './ui/GameHeader';
 import { GameJournal } from './ui/GameJournal';
@@ -65,6 +66,9 @@ function GameShell() {
     commitNetworkProfileName,
     createWifiHost,
     joinWifiRoom,
+    resumeSavedWifiGame,
+    abandonSavedWifiGame,
+    dismissFailoverBanner,
     startWifiQrScan,
     cancelWifiPairing,
     retryWifiPairing,
@@ -166,6 +170,8 @@ function GameShell() {
               onCommitProfileName={commitNetworkProfileName}
               onCreateHost={createWifiHost}
               onJoinRoom={joinWifiRoom}
+              onResumeSavedGame={resumeSavedWifiGame}
+              onAbandonSavedGame={abandonSavedWifiGame}
               onStartQrScan={startWifiQrScan}
               onCancelPairing={cancelWifiPairing}
               onRetryPairing={retryWifiPairing}
@@ -228,6 +234,10 @@ function GameShell() {
             onOpenRules={() => setRulesOpen(true)}
             onRequestRestart={() => setConfirmQuitOpen(true)}
           />
+
+          {isMulti && (
+            <FailoverBanner banner={net.failoverBanner} onDismiss={dismissFailoverBanner} />
+          )}
 
           <div id="game-screen-body" className="flex-1 min-h-0 overflow-y-auto safe-game-main">
             <PlayerStatusStrip

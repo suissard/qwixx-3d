@@ -12,6 +12,7 @@ import {
   NetSession,
   type NetSessionSnapshot,
   type PeerFactory,
+  type SessionStorageLike,
   type TimerApi,
 } from '../net';
 import {
@@ -126,10 +127,16 @@ export interface PasteModalState {
 export interface NetProviderOptions {
   peerFactory?: PeerFactory | null;
   timers?: TimerApi;
+  sessionStorage?: SessionStorageLike | null;
   codeGenerator?: () => string;
   token?: string;
   negotiationTimeoutMs?: number;
   connectTransitionDelayMs?: number;
+  enableHeartbeat?: boolean;
+  heartbeatIntervalMs?: number;
+  hostSilenceTimeoutMs?: number;
+  failoverProbeTimeoutMs?: number;
+  failoverReconnectTimeoutMs?: number;
 }
 
 export interface GameContextValue {
@@ -172,6 +179,9 @@ export interface GameContextValue {
   commitNetworkProfileName: (name: string) => void;
   createWifiHost: () => void;
   joinWifiRoom: (code: string) => void;
+  resumeSavedWifiGame: () => void;
+  abandonSavedWifiGame: () => void;
+  dismissFailoverBanner: () => void;
   startWifiQrScan: () => void;
   cancelWifiPairing: () => void;
   retryWifiPairing: () => void;
@@ -295,10 +305,16 @@ export function GameProvider({
     netSessionRef.current = new NetSession({
       peerFactory: netOptions?.peerFactory,
       timers: netOptions?.timers,
+      sessionStorage: netOptions?.sessionStorage,
       codeGenerator: netOptions?.codeGenerator,
       token: netOptions?.token,
       negotiationTimeoutMs: netOptions?.negotiationTimeoutMs,
       connectTransitionDelayMs: netOptions?.connectTransitionDelayMs,
+      enableHeartbeat: netOptions?.enableHeartbeat,
+      heartbeatIntervalMs: netOptions?.heartbeatIntervalMs,
+      hostSilenceTimeoutMs: netOptions?.hostSilenceTimeoutMs,
+      failoverProbeTimeoutMs: netOptions?.failoverProbeTimeoutMs,
+      failoverReconnectTimeoutMs: netOptions?.failoverReconnectTimeoutMs,
       callbacks: {
         getGameState: () => stateRef.current,
         getWifiProfile: () => setupRef.current.wifiProfile,
@@ -330,11 +346,23 @@ export function GameProvider({
         onHostLockLoserAlt: (playerId, row, idx) => {
           dispatch({ type: 'APPLY_LOCK_LOSER_ALT', loserId: playerId, row, idx });
         },
-        onHostPeerConnectionChange: (token, connected) => {
-          dispatch({ type: 'HOST_SET_PLAYER_CONNECTED', token, connected });
+        onHostPeerConnectionChange: (token, connected, _name, _emoji, playerId) => {
+          dispatch({ type: 'HOST_SET_PLAYER_CONNECTED', token, connected, playerId });
         },
         onHostProfileUpdateInGame: (msg) => {
           dispatch({ type: 'UPDATE_PROFILE', msg, showToastOnChange: true });
+        },
+        onPromoteToHost: ({ myPlayerId, myToken, connectedByPlayerId, hostName }) => {
+          dispatch({
+            type: 'PROMOTE_TO_HOST',
+            myPlayerId,
+            myToken,
+            connectedByPlayerId,
+            hostName,
+          });
+        },
+        onStepDownToGuest: () => {
+          dispatch({ type: 'STEP_DOWN_TO_GUEST' });
         },
         onGuestGameState: (payload) => {
           if (payload.event && payload.event.kind === 'ROLL_START') {
@@ -906,6 +934,7 @@ export function GameProvider({
       firstPlayerIdx,
       aiSeed,
       gameId,
+      myPlayerId: session.myPlayerId,
     });
   }, []);
 
@@ -954,6 +983,19 @@ export function GameProvider({
   const joinWifiRoom = useCallback((code: string) => {
     soundEngine.init();
     netSessionRef.current?.joinWifiRoom(code, { source: 'code' });
+  }, []);
+
+  const resumeSavedWifiGame = useCallback(() => {
+    soundEngine.init();
+    netSessionRef.current?.resumeSavedWifiGame();
+  }, []);
+
+  const abandonSavedWifiGame = useCallback(() => {
+    netSessionRef.current?.clearSavedSession();
+  }, []);
+
+  const dismissFailoverBanner = useCallback(() => {
+    netSessionRef.current?.dismissFailoverBanner();
   }, []);
 
   const startWifiQrScan = useCallback(() => {
@@ -1073,7 +1115,7 @@ export function GameProvider({
   const disconnectNetwork = useCallback(() => {
     setQrScanner(CLOSED_SCANNER);
     setPasteModal(CLOSED_PASTE);
-    netSessionRef.current?.disconnect();
+    netSessionRef.current?.abandonSession();
   }, []);
 
   const finishRoll = useCallback((results: Partial<DiceValues>) => {
@@ -1243,14 +1285,16 @@ export function GameProvider({
   }, []);
 
   const backToMySheet = useCallback(() => {
-    dispatch({ type: 'SELECT_VIEWING_PLAYER', playerIdx: stateRef.current.myPlayerId });
+    const cur = stateRef.current;
+    const idx = cur.players.findIndex((p) => p.id === cur.myPlayerId);
+    dispatch({ type: 'SELECT_VIEWING_PLAYER', playerIdx: idx >= 0 ? idx : 0 });
   }, []);
 
   const returnToSetup = useCallback(() => {
     setConfirmQuitOpen(false);
     setQrScanner(CLOSED_SCANNER);
     setPasteModal(CLOSED_PASTE);
-    netSessionRef.current?.disconnect();
+    netSessionRef.current?.abandonSession();
     dispatch({ type: 'RETURN_TO_SETUP' });
   }, []);
 
@@ -1326,6 +1370,9 @@ export function GameProvider({
     commitNetworkProfileName,
     createWifiHost,
     joinWifiRoom,
+    resumeSavedWifiGame,
+    abandonSavedWifiGame,
+    dismissFailoverBanner,
     startWifiQrScan,
     cancelWifiPairing,
     retryWifiPairing,
