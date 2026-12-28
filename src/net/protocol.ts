@@ -6,11 +6,20 @@ import type {
   LockLoserFeedback,
   Phase1Record,
   ProfileUpdateMessage,
+  RosterEntry,
   RowKey,
   SerializedGameStatePayload,
 } from '../sim';
 import { normalizeLockedBy } from '../sim';
 import { buildQrMatrix } from './qrSignal';
+
+export type { RosterEntry };
+
+export type RejectCode =
+  | 'GAME_ALREADY_STARTED'
+  | 'ROOM_FULL'
+  | 'ALREADY_CONNECTED'
+  | 'INVALID_ROOM';
 
 export interface LobbyPeerPublic {
   id: number;
@@ -21,11 +30,15 @@ export interface LobbyPeerPublic {
   isBot: boolean;
   botLevel: AiLevel;
   connected: boolean;
+  peerId?: string;
 }
 
 export interface JoinMessage {
   type: 'JOIN';
-  token: string;
+  code?: string;
+  token?: string;
+  playerId?: number;
+  peerId?: string;
   name: string;
   emoji?: string;
   avatarIdx?: number;
@@ -34,6 +47,7 @@ export interface JoinMessage {
 export interface RejectMessage {
   type: 'REJECT';
   reason: string;
+  code?: RejectCode;
 }
 
 export interface LobbyStateMessage {
@@ -41,6 +55,36 @@ export interface LobbyStateMessage {
   roomCode: string;
   players: LobbyPeerPublic[];
   myPlayerId: number;
+  hostEpoch?: number;
+  hostPlayerId?: number;
+  hostPeerId?: string;
+  roster?: RosterEntry[];
+}
+
+export interface HostClaimMessage {
+  type: 'HOST_CLAIM';
+  epoch: number;
+  hostPlayerId: number;
+  hostPeerId: string;
+  roomCode?: string;
+}
+
+export interface PingMessage {
+  type: 'PING';
+  ts: number;
+  epoch: number;
+  fromPlayerId?: number;
+  fromPeerId?: string;
+}
+
+export interface PongMessage {
+  type: 'PONG';
+  ts: number;
+  epoch: number;
+  playerId?: number;
+  peerId?: string;
+  hostPlayerId?: number;
+  hostPeerId?: string;
 }
 
 export interface RequestRollMessage {
@@ -97,7 +141,9 @@ export type GuestToHostMessage =
   | Phase1ConfirmMessage
   | Phase2PickMessage
   | Phase2ConfirmMessage
-  | LockLoserAltMessage;
+  | LockLoserAltMessage
+  | PingMessage
+  | PongMessage;
 
 export type HostToGuestMessage =
   | RejectMessage
@@ -105,7 +151,10 @@ export type HostToGuestMessage =
   | DiceFrameMessage
   | DiceFinalMessage
   | ProfileUpdateMessage
-  | SerializedGameStatePayload;
+  | SerializedGameStatePayload
+  | HostClaimMessage
+  | PingMessage
+  | PongMessage;
 
 export type NetMessage = GuestToHostMessage | HostToGuestMessage;
 
@@ -195,7 +244,7 @@ export function deserializeGameStatePayload(
   const diceObj = obj.dice as SerializedGameStatePayload['dice'];
   const lockedObj = obj.lockedRows as SerializedGameStatePayload['lockedRows'];
 
-  return {
+  const result: SerializedGameStatePayload = {
     type: 'GAME_STATE',
     transport: typeof obj.transport === 'string' ? obj.transport : 'NONE',
     roomCode: typeof obj.roomCode === 'string' ? obj.roomCode : '',
@@ -233,6 +282,40 @@ export function deserializeGameStatePayload(
       : [],
     event: (obj.event as GameStateEvent | null) ?? null,
   };
+
+  if (typeof obj.hostEpoch === 'number' && Number.isFinite(obj.hostEpoch)) {
+    result.hostEpoch = obj.hostEpoch;
+  }
+  if (typeof obj.hostPlayerId === 'number' && Number.isFinite(obj.hostPlayerId)) {
+    result.hostPlayerId = obj.hostPlayerId;
+  }
+  if (typeof obj.hostPeerId === 'string') {
+    result.hostPeerId = obj.hostPeerId;
+  }
+  if (Array.isArray(obj.roster)) {
+    result.roster = obj.roster
+      .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'))
+      .map((r) => {
+        const entry: RosterEntry = {
+          playerId: Number(r.playerId) || 0,
+          name: typeof r.name === 'string' ? r.name : '',
+          emoji: typeof r.emoji === 'string' ? r.emoji : '',
+          seat: Number(r.seat) || 0,
+          peerId: typeof r.peerId === 'string' ? r.peerId : '',
+          isBot: Boolean(r.isBot),
+          connected: r.connected !== false,
+        };
+        if (typeof r.tokenHash === 'string' && r.tokenHash) {
+          entry.tokenHash = r.tokenHash;
+        }
+        if (typeof r.token === 'string' && r.token) {
+          entry.token = r.token;
+        }
+        return entry;
+      });
+  }
+
+  return result;
 }
 
 /**

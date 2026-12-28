@@ -1045,9 +1045,13 @@ export class NetSession {
           : this.lobbyPeers.length % AVATAR_PRESETS.length;
       const nameRes = validatePlayerName(msg.name, `Joueur ${this.lobbyPeers.length + 1}`);
       const emRes = validateEmojiInput(msg.emoji, getAvatarPreset(avIdx).emoji);
+      const newToken =
+        typeof msg.token === 'string' && msg.token.trim().length > 0
+          ? msg.token
+          : `p_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36)}`;
       const newPeer: InternalLobbyPeer = {
         id: this.lobbyPeers.length,
-        token: msg.token,
+        token: newToken,
         name: nameRes.value,
         emoji: emRes.value,
         avatarIdx: avIdx,

@@ -301,6 +301,20 @@ export interface GameState {
   netOutbox: NetOutboxEntry[];
 }
 
+export interface RosterEntry {
+  playerId: number;
+  name: string;
+  emoji: string;
+  seat: number;
+  peerId: string;
+  isBot: boolean;
+  connected: boolean;
+  /** Empreinte SHA-256 du token secret (jamais le token en clair). */
+  tokenHash?: string;
+  /** Présent uniquement sur l'entrée du destinataire ; jamais transmis pour les autres joueurs. */
+  token?: string;
+}
+
 export interface SerializedGameStatePayload {
   type: 'GAME_STATE';
   transport: string;
@@ -330,4 +344,8 @@ export interface SerializedGameStatePayload {
   victoryReason: string;
   journal: JournalEntry[];
   event: GameStateEvent | null;
+  hostEpoch?: number;
+  hostPlayerId?: number;
+  hostPeerId?: string;
+  roster?: RosterEntry[];
 }
