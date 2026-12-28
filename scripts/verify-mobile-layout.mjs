@@ -346,6 +346,147 @@ async function measureViewport(cdp, width, height, capturePrefix) {
   };
 }
 
+async function measurePalmares(cdp, width, height, capturesDir) {
+  await cdp.send('Emulation.setDeviceMetricsOverride', {
+    width,
+    height,
+    deviceScaleFactor: 2,
+    mobile: true,
+  });
+
+  // 1. État vide
+  await cdp.send('Page.navigate', { url: BASE_URL });
+  await waitForSelector(cdp, '#btn-open-palmares-setup');
+  await evalJs(cdp, `window.localStorage.removeItem('qwixx.history.v1')`);
+  await cdp.send('Page.reload', {});
+  await waitForSelector(cdp, '#btn-open-palmares-setup');
+  await new Promise((r) => setTimeout(r, 150));
+
+  await evalJs(cdp, `document.querySelector('#btn-open-palmares-setup')?.click()`);
+  await waitForSelector(cdp, '#palmares-page');
+  await new Promise((r) => setTimeout(r, 200));
+
+  const emptyState = await evalJs(
+    cdp,
+    `(() => {
+      const content = document.querySelector('#palmares-content');
+      const style = content ? getComputedStyle(content) : null;
+      const ancestorsOverflowHidden = [];
+      let el = content?.parentElement || null;
+      while (el && el !== document.documentElement) {
+        if (getComputedStyle(el).overflowY === 'hidden' || getComputedStyle(el).overflow === 'hidden') {
+          ancestorsOverflowHidden.push(el.id || el.tagName);
+        }
+        el = el.parentElement;
+      }
+      return {
+        innerHeight: window.innerHeight,
+        docScrollHeight: document.documentElement.scrollHeight,
+        noPageScroll: document.documentElement.scrollHeight <= window.innerHeight + 1,
+        emptyVisible: Boolean(document.querySelector('#palmares-empty')),
+        contentOverflowY: style ? style.overflowY : null,
+        ancestorsOverflowHidden,
+      };
+    })()`,
+  );
+
+  if (capturesDir && width === 390) {
+    await saveShot(cdp, `${capturesDir}/palmares-vide-390.png`);
+  }
+
+  // 2. État rempli (3 parties simulées : aujourd'hui, hier, il y a 5 jours dont une égalité)
+  const now = Date.now();
+  const dayMs = 86_400_000;
+  const sampleStore = {
+    version: 1,
+    games: [
+      {
+        id: 'demo-1',
+        endedAt: now - 30 * 60 * 1000,
+        mode: 'WIFI',
+        players: [
+          { name: 'Maman', emoji: '🦊', score: 74, rank: 1 },
+          { name: 'Papa', emoji: '🐼', score: 58, rank: 2 },
+          { name: 'Léo', emoji: '🦁', score: 49, rank: 3 },
+        ],
+        winnerName: 'Maman',
+        rounds: 13,
+      },
+      {
+        id: 'demo-2',
+        endedAt: now - dayMs,
+        mode: 'LOCAL',
+        players: [
+          { name: 'Maman', emoji: '🦊', score: 66, rank: 1 },
+          { name: 'Léo', emoji: '🦁', score: 61, rank: 2 },
+          { name: 'Emma', emoji: '🦄', score: 44, rank: 3 },
+        ],
+        winnerName: 'Maman',
+        rounds: 11,
+      },
+      {
+        id: 'demo-3',
+        endedAt: now - 5 * dayMs,
+        mode: 'MANUAL',
+        players: [
+          { name: 'Papa', emoji: '🐼', score: 62, rank: 1 },
+          { name: 'Léo', emoji: '🦁', score: 62, rank: 1 },
+        ],
+        winnerName: null,
+        rounds: 10,
+      },
+    ],
+  };
+
+  await evalJs(
+    cdp,
+    `window.localStorage.setItem('qwixx.history.v1', ${JSON.stringify(JSON.stringify(sampleStore))})`,
+  );
+  await cdp.send('Page.reload', {});
+  await waitForSelector(cdp, '#btn-open-palmares-setup');
+  await new Promise((r) => setTimeout(r, 150));
+
+  await evalJs(cdp, `document.querySelector('#btn-open-palmares-setup')?.click()`);
+  await waitForSelector(cdp, '#palmares-standings');
+  await new Promise((r) => setTimeout(r, 250));
+
+  const populatedState = await evalJs(
+    cdp,
+    `(() => {
+      const content = document.querySelector('#palmares-content');
+      const style = content ? getComputedStyle(content) : null;
+      const ancestorsOverflowHidden = [];
+      let el = content?.parentElement || null;
+      while (el && el !== document.documentElement) {
+        if (getComputedStyle(el).overflowY === 'hidden' || getComputedStyle(el).overflow === 'hidden') {
+          ancestorsOverflowHidden.push(el.id || el.tagName);
+        }
+        el = el.parentElement;
+      }
+      return {
+        innerHeight: window.innerHeight,
+        docScrollHeight: document.documentElement.scrollHeight,
+        noPageScroll: document.documentElement.scrollHeight <= window.innerHeight + 1,
+        standingsRows: document.querySelectorAll('#palmares-standings tbody tr').length,
+        recentGames: document.querySelectorAll('#palmares-recent-games article').length,
+        contentScrollHeight: content ? content.scrollHeight : null,
+        contentClientHeight: content ? content.clientHeight : null,
+        contentOverflowY: style ? style.overflowY : null,
+        ancestorsOverflowHidden,
+      };
+    })()`,
+  );
+
+  if (capturesDir && width === 390) {
+    await saveShot(cdp, `${capturesDir}/palmares-rempli-390.png`);
+  }
+
+  // Nettoie pour ne pas polluer la suite
+  await evalJs(cdp, `window.localStorage.removeItem('qwixx.history.v1')`);
+
+  return { emptyState, populatedState };
+}
+
 async function runSelfTestCheck(cdp) {
   await cdp.send('Page.navigate', { url: `${BASE_URL}?selftest=1` });
   await evalJs(
@@ -396,11 +537,15 @@ try {
   const prefix = CAPTURES_DIR ? `${CAPTURES_DIR}/menu-en-ligne` : '';
   const m390 = await measureViewport(cdp, 390, 844, prefix);
   const m360 = await measureViewport(cdp, 360, 640, '');
+  const palmares390 = await measurePalmares(cdp, 390, 844, CAPTURES_DIR);
+  const palmares360 = await measurePalmares(cdp, 360, 640, '');
   const selftest = await runSelfTestCheck(cdp);
 
   const report = {
     '390x844': m390,
     '360x640': m360,
+    palmares390,
+    palmares360,
     selftest,
   };
 
@@ -428,6 +573,12 @@ try {
     ['360x640 journal sans ancêtre overflow-hidden', m360.journalOpen.ancestorsOverflowHidden.length === 0],
     ['390x844 retour au jeu', m390.journalClosed.backToGameScreen && m390.journalClosed.journalAbsentAgain],
     ['360x640 retour au jeu', m360.journalClosed.backToGameScreen && m360.journalClosed.journalAbsentAgain],
+    ['390x844 Palmarès vide sans scroll', palmares390.emptyState.noPageScroll && palmares390.emptyState.emptyVisible],
+    ['360x640 Palmarès vide sans scroll', palmares360.emptyState.noPageScroll && palmares360.emptyState.emptyVisible],
+    ['390x844 Palmarès rempli sans scroll', palmares390.populatedState.noPageScroll && palmares390.populatedState.standingsRows === 4 && palmares390.populatedState.recentGames === 3],
+    ['360x640 Palmarès rempli sans scroll', palmares360.populatedState.noPageScroll && palmares360.populatedState.standingsRows === 4 && palmares360.populatedState.recentGames === 3],
+    ['390x844 Palmarès overflow-y auto/scroll', ['auto', 'scroll'].includes(palmares390.populatedState.contentOverflowY) && palmares390.populatedState.ancestorsOverflowHidden.length === 0],
+    ['360x640 Palmarès overflow-y auto/scroll', ['auto', 'scroll'].includes(palmares360.populatedState.contentOverflowY) && palmares360.populatedState.ancestorsOverflowHidden.length === 0],
     ['?selftest=1 24/24 vert', selftest.includes('24 / 24 tests réussis')],
   ];
 
