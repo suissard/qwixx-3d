@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
@@ -10,24 +10,21 @@ import {
 } from '../sim';
 import { PalmaresPage } from '../ui/PalmaresPage';
 
-async function playManualTurnPassAll(
-  user: ReturnType<typeof userEvent.setup>,
-  container: HTMLElement,
-) {
+function playManualTurnPassAll(container: HTMLElement) {
   const picks = container.querySelectorAll<HTMLButtonElement>('.manual-die-pick-btn');
   expect(picks.length).toBeGreaterThanOrEqual(36);
-  await user.click(picks[2]); // white1 = 3
-  await user.click(picks[9]); // white2 = 4
-  await user.click(picks[13]); // red = 2
-  await user.click(picks[22]); // yellow = 5
-  await user.click(picks[24]); // green = 1
-  await user.click(picks[35]); // blue = 6
+  fireEvent.click(picks[2]); // white1 = 3
+  fireEvent.click(picks[9]); // white2 = 4
+  fireEvent.click(picks[13]); // red = 2
+  fireEvent.click(picks[22]); // yellow = 5
+  fireEvent.click(picks[24]); // green = 1
+  fireEvent.click(picks[35]); // blue = 6
 
-  await user.click(container.querySelector<HTMLButtonElement>('#dock-btn-submit-manual-dice')!);
+  fireEvent.click(container.querySelector<HTMLButtonElement>('#dock-btn-submit-manual-dice')!);
   // 2 joueurs : P1 joueur 1 -> passe, P1 joueur 2 -> passe, P2 actif -> passe (pénalité)
-  await user.click(container.querySelector<HTMLButtonElement>('#dock-btn-confirm-p1')!);
-  await user.click(container.querySelector<HTMLButtonElement>('#dock-btn-confirm-p1')!);
-  await user.click(container.querySelector<HTMLButtonElement>('#dock-btn-confirm-p2')!);
+  fireEvent.click(container.querySelector<HTMLButtonElement>('#dock-btn-confirm-p1')!);
+  fireEvent.click(container.querySelector<HTMLButtonElement>('#dock-btn-confirm-p1')!);
+  fireEvent.click(container.querySelector<HTMLButtonElement>('#dock-btn-confirm-p2')!);
 }
 
 describe('Palmarès — enregistrement unique en fin de partie et interface UI', () => {
@@ -35,27 +32,26 @@ describe('Palmarès — enregistrement unique en fin de partie et interface UI',
     window.localStorage.clear();
   });
 
-  it('1. enregistre une partie terminée une seule fois même après re-rendus successifs, crée une nouvelle ligne au rejeu et ignore un abandon', async () => {
-    const user = userEvent.setup();
+  it('1. enregistre une partie terminée une seule fois même après re-rendus successifs, crée une nouvelle ligne au rejeu et ignore un abandon', () => {
     const { container, rerender } = render(<App netOptions={{ peerFactory: null }} />);
 
     // Démarre une partie Saisie (2 joueurs), puis abandonne en cours -> rien enregistré
-    await user.click(container.querySelector<HTMLButtonElement>('#tab-mode-manual')!);
-    await user.click(container.querySelector<HTMLButtonElement>('#btn-start-manual')!);
-    await playManualTurnPassAll(user, container);
+    fireEvent.click(container.querySelector<HTMLButtonElement>('#tab-mode-manual')!);
+    fireEvent.click(container.querySelector<HTMLButtonElement>('#btn-start-manual')!);
+    playManualTurnPassAll(container);
 
     // Quitter la partie en cours (abandon)
-    await user.click(container.querySelector<HTMLButtonElement>('#btn-restart-game')!);
-    await user.click(container.querySelector<HTMLButtonElement>('#btn-confirm-quit')!);
+    fireEvent.click(container.querySelector<HTMLButtonElement>('#btn-restart-game')!);
+    fireEvent.click(container.querySelector<HTMLButtonElement>('#btn-confirm-quit')!);
     expect(loadHistory(window.localStorage).games).toHaveLength(0);
 
     // Nouvelle partie Saisie jusqu'à la fin (7 tours -> 4 pénalités sur le premier joueur)
-    await user.click(container.querySelector<HTMLButtonElement>('#tab-mode-manual')!);
-    await user.click(container.querySelector<HTMLButtonElement>('#btn-start-manual')!);
+    fireEvent.click(container.querySelector<HTMLButtonElement>('#tab-mode-manual')!);
+    fireEvent.click(container.querySelector<HTMLButtonElement>('#btn-start-manual')!);
 
     for (let t = 0; t < 8; t += 1) {
       if (container.querySelector('#victory-modal')) break;
-      await playManualTurnPassAll(user, container);
+      playManualTurnPassAll(container);
     }
 
     expect(container.querySelector('#victory-modal')).toBeTruthy();
@@ -70,10 +66,10 @@ describe('Palmarès — enregistrement unique en fin de partie et interface UI',
     expect(afterFirstGame.games[0].mode).toBe('MANUAL');
 
     // Rejouer avec les mêmes joueurs et terminer une 2e partie -> nouvelle ligne (nouvel id)
-    await user.click(container.querySelector<HTMLButtonElement>('#btn-play-again-same')!);
+    fireEvent.click(container.querySelector<HTMLButtonElement>('#btn-play-again-same')!);
     for (let t = 0; t < 8; t += 1) {
       if (container.querySelector('#victory-modal')) break;
-      await playManualTurnPassAll(user, container);
+      playManualTurnPassAll(container);
     }
     expect(container.querySelector('#victory-modal')).toBeTruthy();
 
