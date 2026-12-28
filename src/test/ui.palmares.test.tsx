@@ -41,8 +41,9 @@ describe('Palmarès — enregistrement unique en fin de partie et interface UI',
     playManualTurnPassAll(container);
 
     // Quitter la partie en cours (abandon)
-    fireEvent.click(container.querySelector<HTMLButtonElement>('#btn-restart-game')!);
-    fireEvent.click(container.querySelector<HTMLButtonElement>('#btn-confirm-quit')!);
+    fireEvent.click(container.querySelector<HTMLButtonElement>('#btn-request-restart')!);
+    fireEvent.click(container.querySelector<HTMLButtonElement>('#btn-confirm-yes')!);
+    expect(container.querySelector('#setup-screen')).toBeTruthy();
     expect(loadHistory(window.localStorage).games).toHaveLength(0);
 
     // Nouvelle partie Saisie jusqu'à la fin (7 tours -> 4 pénalités sur le premier joueur)
