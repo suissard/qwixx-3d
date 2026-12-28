@@ -1,4 +1,5 @@
 import { AI_BOT_NAMES, AVATAR_PRESETS, DEFAULT_NAMES, ROW_DEFS } from './constants';
+import { generateGameRecordId } from './history';
 import { createEmptyManualDiceDraft, validateManualDiceInput } from './manualDice';
 import {
   formatPlayerDisplayName,
@@ -69,6 +70,8 @@ export function createInitialSetupState(): SetupState {
 
 export function createInitialGameState(): GameState {
   return {
+    gameId: '',
+    rounds: 0,
     screen: 'SETUP',
     mode: 'LOCAL',
     myPlayerId: 0,
@@ -178,6 +181,7 @@ function transitionToPhase1(state: GameState, dice: DiceValues, effects: GameEff
 
   return {
     ...state,
+    rounds: state.rounds + 1,
     dice: { ...dice },
     phase: 'PHASE_1',
     phase1Order: order,
@@ -390,12 +394,14 @@ export type GameAction =
       count: number;
       firstPlayerIdx: number;
       aiSeed: number;
+      gameId?: string;
     }
   | {
       type: 'START_MULTI_HOST_GAME';
       lobbyPeers: ReadonlyArray<LobbyPlayerSpec>;
       firstPlayerIdx: number;
       aiSeed: number;
+      gameId?: string;
     }
   | {
       type: 'APPLY_REMOTE_GAME_STATE';
@@ -736,6 +742,8 @@ function reduceGameAction(state: GameState, action: GameAction): GameState {
 
       return {
         ...createInitialGameState(),
+        gameId: action.gameId || generateGameRecordId(action.aiSeed || Date.now()),
+        rounds: 0,
         screen: 'GAME',
         mode: action.mode,
         players,
@@ -782,6 +790,8 @@ function reduceGameAction(state: GameState, action: GameAction): GameState {
 
       return {
         ...createInitialGameState(),
+        gameId: action.gameId || generateGameRecordId(action.aiSeed || Date.now()),
+        rounds: 0,
         screen: 'GAME',
         mode: 'MULTI_HOST',
         myPlayerId: 0,

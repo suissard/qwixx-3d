@@ -18,6 +18,7 @@ import {
   AI_BOT_NAMES,
   AVATAR_PRESETS,
   buildAiDecisionState,
+  buildGameRecord,
   buildProfileUpdateMessage,
   chooseMove,
   createInitialGameState,
@@ -26,11 +27,15 @@ import {
   DEFAULT_NAMES,
   formatLockCelebrationMessage,
   gameReducer,
+  generateGameRecordId,
   getAvatarPreset,
   getPlayerAvatar,
   getRowScore,
+  loadHistory,
   ProfileStore,
+  recordGame,
   ROW_DEFS,
+  saveHistory,
   validateEmojiInput,
   validatePlayerName,
   type AiLevel,
@@ -40,6 +45,8 @@ import {
   type DiceValues,
   type DieKey,
   type GameState,
+  type HistoryGameMode,
+  type HistoryStore,
   type RngFn,
   type RowKey,
   type SetupState,
@@ -137,7 +144,9 @@ export interface GameContextValue {
   shakeKey: number;
   rulesOpen: boolean;
   profileOpen: boolean;
+  palmaresOpen: boolean;
   confirmQuitOpen: boolean;
+  history: HistoryStore;
   qrScanner: QrScannerState;
   pasteModal: PasteModalState;
   storageAvailable: boolean;
@@ -213,6 +222,7 @@ export interface GameContextValue {
   toggleSound: () => void;
   setRulesOpen: (open: boolean) => void;
   setProfileOpen: (open: boolean) => void;
+  setPalmaresOpen: (open: boolean) => void;
   setConfirmQuitOpen: (open: boolean) => void;
   saveDeviceProfile: (profile: DeviceProfile) => void;
   showToast: (message: string, duration?: number) => void;
@@ -250,7 +260,9 @@ export function GameProvider({
   const [shakeKey, setShakeKey] = useState(0);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [palmaresOpen, setPalmaresOpen] = useState(false);
   const [confirmQuitOpen, setConfirmQuitOpen] = useState(false);
+  const [history, setHistory] = useState<HistoryStore>(() => loadHistory(getBrowserStorage()));
   const [qrScanner, setQrScanner] = useState<QrScannerState>(CLOSED_SCANNER);
   const [pasteModal, setPasteModal] = useState<PasteModalState>(CLOSED_PASTE);
 
@@ -258,6 +270,9 @@ export function GameProvider({
   stateRef.current = state;
   const setupRef = useRef(setup);
   setupRef.current = setup;
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  const recordedGameIdRef = useRef<string | null>(null);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const aiRngRef = useRef<RngFn>(createSeededRng(1));
@@ -427,6 +442,38 @@ export function GameProvider({
       setSheetEnterKey((k) => k + 1);
     }
   }, [state.screen, state.phase, state.viewingPlayerIdx]);
+
+  // Enregistrement automatique unique en fin de partie (hors MULTI_GUEST : seul l'hôte enregistre en multijoueur)
+  useEffect(() => {
+    if (state.screen !== 'GAME' || state.phase !== 'GAME_OVER') return;
+    if (state.mode === 'MULTI_GUEST') return;
+    const gameId = state.gameId;
+    if (!gameId || recordedGameIdRef.current === gameId) return;
+
+    recordedGameIdRef.current = gameId;
+    const cur = stateRef.current;
+    if (cur.players.length === 0) return;
+
+    const historyMode: HistoryGameMode =
+      cur.mode === 'LOCAL'
+        ? 'LOCAL'
+        : cur.mode === 'MANUAL'
+          ? 'MANUAL'
+          : netSessionRef.current?.transport === 'OFFLINE'
+            ? 'OFFLINE'
+            : 'WIFI';
+
+    const record = buildGameRecord({
+      id: gameId,
+      mode: historyMode,
+      players: cur.players,
+      rounds: cur.rounds > 0 ? cur.rounds : undefined,
+    });
+    const nextStore = recordGame(historyRef.current, record);
+    historyRef.current = nextStore;
+    saveHistory(nextStore, getBrowserStorage());
+    setHistory(nextStore);
+  }, [state.screen, state.phase, state.gameId, state.mode]);
 
   // Process one-shot side effects emitted by the pure gameReducer
   useEffect(() => {
@@ -832,6 +879,7 @@ export function GameProvider({
     const curSetup = setupRef.current;
     const firstPlayerIdx = Math.floor(Math.random() * curSetup.count);
     const aiSeed = Date.now() || 1;
+    const gameId = generateGameRecordId();
     dispatch({
       type: 'START_GAME',
       mode,
@@ -839,6 +887,7 @@ export function GameProvider({
       count: curSetup.count,
       firstPlayerIdx,
       aiSeed,
+      gameId,
     });
   }, []);
 
@@ -850,11 +899,13 @@ export function GameProvider({
     soundEngine.init();
     const firstPlayerIdx = Math.floor(Math.random() * specs.length);
     const aiSeed = Date.now() || 1;
+    const gameId = generateGameRecordId();
     dispatch({
       type: 'START_MULTI_HOST_GAME',
       lobbyPeers: specs,
       firstPlayerIdx,
       aiSeed,
+      gameId,
     });
   }, []);
 
@@ -1249,7 +1300,9 @@ export function GameProvider({
     shakeKey,
     rulesOpen,
     profileOpen,
+    palmaresOpen,
     confirmQuitOpen,
+    history,
     qrScanner,
     pasteModal,
     storageAvailable: getBrowserStorage() !== null,
@@ -1321,6 +1374,7 @@ export function GameProvider({
     toggleSound,
     setRulesOpen,
     setProfileOpen,
+    setPalmaresOpen,
     setConfirmQuitOpen,
     saveDeviceProfile,
     showToast,

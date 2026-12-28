@@ -255,6 +255,8 @@ export interface LobbyPlayerSpec {
 }
 
 export interface GameState {
+  gameId: string;
+  rounds: number;
   screen: 'SETUP' | 'GAME';
   mode: GameMode;
   myPlayerId: number;
