@@ -85,3 +85,42 @@ Construit par `buildProfileUpdateMessage` :
 - **Journal dynamique** : les entrées stockent `playerId` et résolvent le nom et l’émoji courants dans `GameState.players`, de sorte qu’un changement de profil en cours de partie reste cohérent sur tout le journal et ajoute une entrée `PROFILE`.
 - **Homonymes** : `formatPlayerDisplayName(player, players)` ajoute `#<id+1>` uniquement lorsque deux joueurs partagent le même nom, tout en conservant des `id` et `token` distincts.
 - **Changement pendant le tour d’un autre joueur** : `applyProfileUpdateToGame` ne modifie ni `GameState.phase`, ni `activePlayerIdx`, ni `viewingPlayerIdx`, ni `phase1Done`, ni `AIScheduler`.
+
+---
+
+## 3. Roster, reprise d’hébergement (failover) et retour en cours de partie
+
+Porté dans [`src/net/failover.ts`](../src/net/failover.ts), [`src/net/protocol.ts`](../src/net/protocol.ts), [`src/net/netSession.ts`](../src/net/netSession.ts) et [`src/ui/FailoverBanner.tsx`](../src/ui/FailoverBanner.tsx).
+
+### Roster des participants et étanchéité des jetons
+- À chaque acceptation de `JOIN` et à chaque diffusion `LOBBY_STATE` / `GAME_STATE`, l’hôte transmet un champ `roster` listant `{ playerId, name, emoji, seat, peerId, isBot, connected, tokenHash }` pour tous les participants, plus `token` **uniquement** sur l’entrée du destinataire.
+- Le `peerId` correspond à l’identifiant PeerJS réel du client (`peer.id`), ce qui permet la reprise P2P sans serveur de partie.
+- **Aucun jeton d’un autre joueur ne transite jamais en clair** vers les invités. Seule son empreinte SHA-256 (`tokenHash`) figure dans le roster afin qu’un hôte promu puisse authentifier les joueurs qui reviennent ensuite avec leur jeton secret.
+
+### Élection déterministe, `PING`/`PONG` et compteur d’`epoch`
+- En cas de perte de l’hôte Wi-Fi en cours de partie (fermeture de connexion / `iceStateChanged`, erreur réseau, ou silence heartbeat > `9 s`), chaque invité disposant d’un `GAME_STATE` autoritaire applique la même règle déterministe (`electNextHost` / `getFailoverCandidateOrder`) :
+  - **Candidats** : joueurs humains du roster encore vivants/joignables (sondés par `PING`/`PONG` entre pairs sur leur `peerId` existant).
+  - **Ordre** : ordre de tour à partir du siège de l’hôte perdu, en réutilisant directement `getManualPhase1Order` de [`src/sim/rules.ts`](../src/sim/rules.ts).
+  - **Promotion** : le premier survivant passe en `MULTI_HOST` (`PROMOTE_TO_HOST`), conserve intégralement son dernier `GAME_STATE` (scores, coches, clôtures, pénalités, journal), reste en écoute sur son propre `peerId`, incrémente `epoch` et diffuse `HOST_CLAIM { epoch, hostPlayerId, hostPeerId, roomCode }`.
+- **Anti split-brain (`resolveHostClaim`)** :
+  - Tout `HOST_CLAIM` sans `epoch` entier positif ou d’`epoch` inférieur est ignoré.
+  - Tout client (y compris un hôte concurrent) recevant un `HOST_CLAIM` d’`epoch` supérieur cède (`STEP_DOWN_TO_GUEST`) et se reconnecte au nouveau `hostPeerId`.
+  - À `epoch` égal, l’ordre de tour depuis le siège perdu départage de façon déterministe sur tous les appareils.
+- Un invité sans état de partie (en salon avant lancement) ne se promeut jamais. Si aucun pair n’est joignable, retour propre à l’écran d’accueil avec message explicite.
+
+### Rejoindre une partie déjà commencée et persistance `sessionStorage`
+- `JOIN` transporte `{ code, token?, playerId?, peerId?, name, emoji?, avatarIdx? }`.
+- En cours de partie, l’hôte (initial ou promu) accepte un `JOIN` si et seulement si `token` correspond à un siège humain déjà inscrit (via la table `token → playerId` ou `hashToken(token) === tokenHash`) et actuellement absent (`connected === false`) : il restaure le siège exact, renvoie `GAME_STATE` et rediffuse la reconnexion.
+- Refus explicites et distincts (`REJECT`) :
+  - `GAME_ALREADY_STARTED` — « La partie a déjà démarré ! » (inconnu, sans jeton valide, ou usurpation de siège),
+  - `ROOM_FULL` — « Salon complet (5 joueurs max). »,
+  - `ALREADY_CONNECTED` — « Joueur déjà connecté. ».
+- **Persistance `sessionStorage`** : chaque client enregistre `{ v: 1, code, token, playerId, hostPeerId, rosterPeerIds, epoch, inGame }` sous la clé versionnée `qwixx3d.roomSession.v1` (accès protégé par `try/catch`).
+  - Au rechargement, l’écran d’accueil affiche l’encart **« Reprendre la partie en cours »** ; la reprise tente `hostPeerId`, `qwixx3d-<code>`, puis `rosterPeerIds` dans l’ordre (avec redirection `HOST_CLAIM` si le pair contacté est un invité).
+  - En cas d’abandon volontaire (`abandonSession` / bouton « Abandonner » / « Quitter »), le jeton et la session sont effacés.
+
+### Bandeau d’état en jeu (`FailoverBanner`)
+- `⚠️ Hôte perdu — en attente de reprise` pendant l’élection ;
+- `🔄 Reconnexion à la partie…` pendant la bascule vers le nouvel hôte ;
+- `👑 <Nom> reprend l'hébergement` une fois la reprise stabilisée.
+- Si le joueur actif est absent en `ROLL` ou `PHASE_2`, l’hôte dispose du bouton **« ⏭️ Passer absent »** (`HOST_SKIP_OFFLINE_TURN`) en complément de **« ⏭️ Passer absents »** en `PHASE_1`.
