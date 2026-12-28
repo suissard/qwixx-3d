@@ -137,6 +137,7 @@ export interface NetProviderOptions {
   hostSilenceTimeoutMs?: number;
   failoverProbeTimeoutMs?: number;
   failoverReconnectTimeoutMs?: number;
+  failoverBannerAutoDismissMs?: number;
 }
 
 export interface GameContextValue {
@@ -182,6 +183,7 @@ export interface GameContextValue {
   resumeSavedWifiGame: () => void;
   abandonSavedWifiGame: () => void;
   dismissFailoverBanner: () => void;
+  retryHostReconnect: () => void;
   startWifiQrScan: () => void;
   cancelWifiPairing: () => void;
   retryWifiPairing: () => void;
@@ -316,6 +318,7 @@ export function GameProvider({
       hostSilenceTimeoutMs: netOptions?.hostSilenceTimeoutMs,
       failoverProbeTimeoutMs: netOptions?.failoverProbeTimeoutMs,
       failoverReconnectTimeoutMs: netOptions?.failoverReconnectTimeoutMs,
+      failoverBannerAutoDismissMs: netOptions?.failoverBannerAutoDismissMs,
       callbacks: {
         getGameState: () => stateRef.current,
         getWifiProfile: () => setupRef.current.wifiProfile,
@@ -562,9 +565,11 @@ export function GameProvider({
       if (cur.mode === 'MULTI_GUEST') {
         if (activeP.id !== cur.myPlayerId) return;
         const session = netSessionRef.current;
-        if (session) {
-          session.sendToHost({ type: 'REQUEST_ROLL', token: session.getToken() });
+        if (!session || !session.isGuestConnectedToHost()) {
+          showToastRef.current("⚠️ Non connecté à l'hôte — cliquez sur Réessayer.", 2600);
+          return;
         }
+        session.sendToHost({ type: 'REQUEST_ROLL', token: session.getToken() });
         return;
       }
 
@@ -999,6 +1004,11 @@ export function GameProvider({
     netSessionRef.current?.dismissFailoverBanner();
   }, []);
 
+  const retryHostReconnect = useCallback(() => {
+    soundEngine.init();
+    netSessionRef.current?.retryHostReconnect();
+  }, []);
+
   const startWifiQrScan = useCallback(() => {
     soundEngine.init();
     netSessionRef.current?.beginWifiQrScan();
@@ -1218,13 +1228,15 @@ export function GameProvider({
     const cur = stateRef.current;
     if (cur.mode === 'MULTI_GUEST') {
       const session = netSessionRef.current;
-      if (session) {
-        session.sendToHost({
-          type: 'P1_CONFIRM',
-          token: session.getToken(),
-          pick: cur.localTempPick,
-        });
+      if (!session || !session.isGuestConnectedToHost()) {
+        showToastRef.current("⚠️ Non connecté à l'hôte — cliquez sur Réessayer.", 2600);
+        return;
       }
+      session.sendToHost({
+        type: 'P1_CONFIRM',
+        token: session.getToken(),
+        pick: cur.localTempPick,
+      });
       dispatch({ type: 'MULTI_MARK_LOCAL_P1_ACTED' });
       return;
     }
@@ -1245,13 +1257,15 @@ export function GameProvider({
       const activeP = cur.players[cur.activePlayerIdx];
       if (!activeP || activeP.id !== cur.myPlayerId) return;
       const session = netSessionRef.current;
-      if (session) {
-        session.sendToHost({
-          type: 'P2_CONFIRM',
-          token: session.getToken(),
-          pick: cur.localTempPick,
-        });
+      if (!session || !session.isGuestConnectedToHost()) {
+        showToastRef.current("⚠️ Non connecté à l'hôte — cliquez sur Réessayer.", 2600);
+        return;
       }
+      session.sendToHost({
+        type: 'P2_CONFIRM',
+        token: session.getToken(),
+        pick: cur.localTempPick,
+      });
       dispatch({ type: 'MULTI_CLEAR_LOCAL_TEMP_PICK' });
       return;
     }
@@ -1378,6 +1392,7 @@ export function GameProvider({
     resumeSavedWifiGame,
     abandonSavedWifiGame,
     dismissFailoverBanner,
+    retryHostReconnect,
     startWifiQrScan,
     cancelWifiPairing,
     retryWifiPairing,

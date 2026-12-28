@@ -69,6 +69,7 @@ function GameShell() {
     resumeSavedWifiGame,
     abandonSavedWifiGame,
     dismissFailoverBanner,
+    retryHostReconnect,
     startWifiQrScan,
     cancelWifiPairing,
     retryWifiPairing,
@@ -237,7 +238,11 @@ function GameShell() {
           />
 
           {isMulti && (
-            <FailoverBanner banner={net.failoverBanner} onDismiss={dismissFailoverBanner} />
+            <FailoverBanner
+              banner={net.failoverBanner}
+              onDismiss={dismissFailoverBanner}
+              onRetry={retryHostReconnect}
+            />
           )}
 
           <div id="game-screen-body" className="flex-1 min-h-0 overflow-y-auto safe-game-main">
