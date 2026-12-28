@@ -8,6 +8,7 @@ import {
 } from './sim';
 import { DiceArena3D } from './three/DiceArena3D';
 import { ActionDock } from './ui/ActionDock';
+import { ColorDiceIndicator } from './ui/ColorDiceIndicator';
 import { ConfirmQuitModal } from './ui/ConfirmQuitModal';
 import { FailoverBanner } from './ui/FailoverBanner';
 import { FxCanvas } from './ui/FxCanvas';
@@ -258,6 +259,8 @@ function GameShell() {
               myPlayerId={state.myPlayerId}
               onSelectPlayer={selectViewingPlayer}
             />
+
+            <ColorDiceIndicator state={state} />
 
             {isManual ? (
               <ManualDiceSection

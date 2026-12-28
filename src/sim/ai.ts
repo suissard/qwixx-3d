@@ -1,7 +1,25 @@
 import { DICE_SUM_WAYS, ROW_DEFS, SCORE_TABLE } from './constants';
 import { createSeededRng, normalizeDifficulty, type RngFn } from './rng';
 import { getLockedCount } from './rules';
-import type { AiDecisionState, AiLevel, CellPick, GamePhase, GameState, PlayerData } from './types';
+import type {
+  AiDecisionState,
+  AiLevel,
+  CellPick,
+  GamePhase,
+  GameState,
+  PlayerData,
+  RowKey,
+} from './types';
+
+export interface ColorDieHint {
+  row: RowKey;
+  label: string;
+  dieValue: number;
+  sums: number[];
+  legalSums: number[];
+  hasLegalMove: boolean;
+  locked: boolean;
+}
 
 export function getLegalMovesForState(state: AiDecisionState | null | undefined): CellPick[] {
   const moves: CellPick[] = [];
@@ -158,4 +176,54 @@ export function buildAiDecisionState(
     activeCrossedInPhase1: Boolean(state.activeCrossedInPhase1),
     lockedCount: getLockedCount(state.lockedRows),
   };
+}
+
+/**
+ * Indique si l'indicateur discret des dés colorés doit être affiché :
+ * uniquement après le lancer (Action 1 ou Action 2) et lorsque c'est le tour
+ * du joueur courant (hors IA). Reste affiché et figé pendant les validations.
+ */
+export function shouldShowColorDiceIndicator(state: GameState | null | undefined): boolean {
+  if (!state || state.screen !== 'GAME') return false;
+  if (state.phase !== 'PHASE_1' && state.phase !== 'PHASE_2') return false;
+  const activePlayer = state.players[state.activePlayerIdx];
+  if (!activePlayer || activePlayer.isBot) return false;
+  const isMulti = state.mode === 'MULTI_HOST' || state.mode === 'MULTI_GUEST';
+  if (isMulti) {
+    return activePlayer.id === state.myPlayerId;
+  }
+  return state.viewingPlayerIdx === state.activePlayerIdx;
+}
+
+/**
+ * Calcule les 4 pastilles de dés colorés (rouge, jaune, vert, bleu dans l'ordre
+ * du plateau) pour le joueur actif en réutilisant directement `getLegalMovesForState`
+ * sur la phase Action 2 — sans réimplémenter la règle de légalité.
+ */
+export function getActivePlayerColorDiceHints(state: GameState | null | undefined): ColorDieHint[] {
+  if (!state) return [];
+  const activePlayer = state.players[state.activePlayerIdx];
+  if (!activePlayer) return [];
+
+  const legalMoves = getLegalMovesForState(buildAiDecisionState(state, activePlayer, 'PHASE_2'));
+  const { white1, white2 } = state.dice;
+
+  return ROW_DEFS.map((rowDef) => {
+    const dieValue = state.dice[rowDef.key];
+    const locked = Boolean(state.lockedRows[rowDef.key]);
+    const sums =
+      white1 === white2 ? [white1 + dieValue] : [white1 + dieValue, white2 + dieValue];
+    const legalMovesForRow = legalMoves.filter((m) => m.row === rowDef.key);
+    const legalSums = legalMovesForRow.map((m) => rowDef.numbers[m.idx]);
+
+    return {
+      row: rowDef.key,
+      label: rowDef.label,
+      dieValue,
+      sums,
+      legalSums,
+      hasLegalMove: legalMovesForRow.length > 0,
+      locked,
+    };
+  });
 }
