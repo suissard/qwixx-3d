@@ -6,3 +6,4 @@ export * from './manualDice';
 export * from './rules';
 export * from './ai';
 export * from './reducer';
+export * from './history';
