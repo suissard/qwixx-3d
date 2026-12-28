@@ -179,6 +179,7 @@ function transitionToPhase1(state: GameState, dice: DiceValues, effects: GameEff
     duration: 2200,
   });
 
+  const myIdx = Math.max(0, state.players.findIndex((p) => p.id === state.myPlayerId));
   return {
     ...state,
     rounds: state.rounds + 1,
@@ -191,7 +192,7 @@ function transitionToPhase1(state: GameState, dice: DiceValues, effects: GameEff
     lockArbitrationNotices: {},
     localTempPick: null,
     selectedWhiteDieForP2: null,
-    viewingPlayerIdx: state.mode === 'MULTI_HOST' ? state.myPlayerId : (order[0] ?? state.activePlayerIdx),
+    viewingPlayerIdx: state.mode === 'MULTI_HOST' ? myIdx : (order[0] ?? state.activePlayerIdx),
     journal: j.journal,
     journalSeq: j.journalSeq,
     lastAnimatedKey: null,
@@ -305,6 +306,7 @@ function finalizePhase1State(state: GameState, effects: GameEffect[]): GameState
     netEvents.push({ kind: 'PHASE_2_START' });
   }
 
+  const myIdx = Math.max(0, players.findIndex((p) => p.id === state.myPlayerId));
   return {
     ...state,
     players,
@@ -313,7 +315,7 @@ function finalizePhase1State(state: GameState, effects: GameEffect[]): GameState
     phase1PendingLocks: [],
     lockArbitrationNotices,
     phase: 'PHASE_2',
-    viewingPlayerIdx: state.mode === 'MULTI_HOST' ? state.myPlayerId : state.activePlayerIdx,
+    viewingPlayerIdx: state.mode === 'MULTI_HOST' ? myIdx : state.activePlayerIdx,
     phase2Pick: null,
     localTempPick: null,
     selectedWhiteDieForP2: null,
@@ -396,12 +398,23 @@ export type GameAction =
       aiSeed: number;
       gameId?: string;
     }
-  | {
+    | {
       type: 'START_MULTI_HOST_GAME';
       lobbyPeers: ReadonlyArray<LobbyPlayerSpec>;
       firstPlayerIdx: number;
       aiSeed: number;
       gameId?: string;
+      myPlayerId?: number;
+    }
+  | {
+      type: 'PROMOTE_TO_HOST';
+      myPlayerId: number;
+      myToken: string;
+      connectedByPlayerId: Record<number, boolean>;
+      hostName?: string;
+    }
+  | {
+      type: 'STEP_DOWN_TO_GUEST';
     }
   | {
       type: 'APPLY_REMOTE_GAME_STATE';
@@ -425,7 +438,7 @@ export type GameAction =
   | { type: 'HOST_SKIP_OFFLINE_P1' }
   | { type: 'HOST_SET_P2_PICK'; playerId: number; pick: CellPick | null }
   | { type: 'HOST_PROCESS_P2_CONFIRM'; playerId: number; pick: CellPick | null }
-  | { type: 'HOST_SET_PLAYER_CONNECTED'; token: string; connected: boolean }
+  | { type: 'HOST_SET_PLAYER_CONNECTED'; token: string; connected: boolean; playerId?: number }
   | { type: 'MULTI_MARK_LOCAL_P1_ACTED' }
   | { type: 'MULTI_CLEAR_LOCAL_TEMP_PICK' }
   | { type: 'APPLY_LOCK_LOSER_ALT'; loserId: number; row: RowKey; idx: number }
@@ -666,13 +679,14 @@ function resolvePhase2Turn(
     netEvents.push({ kind: 'NEXT_TURN' });
   }
 
+  const myIdx = Math.max(0, players.findIndex((p) => p.id === state.myPlayerId));
   return {
     ...state,
     players,
     lockedRows,
     lockedBy,
     activePlayerIdx: nextActiveIdx,
-    viewingPlayerIdx: state.mode === 'MULTI_HOST' ? state.myPlayerId : nextActiveIdx,
+    viewingPlayerIdx: state.mode === 'MULTI_HOST' ? myIdx : nextActiveIdx,
     phase: state.mode === 'MANUAL' ? 'MANUAL_INPUT' : 'ROLL',
     activeCrossedInPhase1: false,
     phase2Pick: null,
@@ -788,16 +802,19 @@ function reduceGameAction(state: GameState, action: GameAction): GameState {
         text: 'commence la partie !',
       });
 
+      const myId = typeof action.myPlayerId === 'number' ? action.myPlayerId : 0;
+      const myIdx = Math.max(0, players.findIndex((p) => p.id === myId));
+
       return {
         ...createInitialGameState(),
         gameId: action.gameId || generateGameRecordId(action.aiSeed || Date.now()),
         rounds: 0,
         screen: 'GAME',
         mode: 'MULTI_HOST',
-        myPlayerId: 0,
+        myPlayerId: myId,
         players,
         activePlayerIdx: safeFirst,
-        viewingPlayerIdx: 0,
+        viewingPlayerIdx: myIdx,
         phase: 'ROLL',
         journal: j.journal,
         journalSeq: j.journalSeq,
@@ -810,6 +827,62 @@ function reduceGameAction(state: GameState, action: GameAction): GameState {
           },
         ],
         lastNetEvents: [{ kind: 'GAME_START', firstName: `${av.emoji} ${firstDisp}` }],
+      };
+    }
+
+    case 'PROMOTE_TO_HOST': {
+      if (state.screen !== 'GAME' || state.players.length < 2) return state;
+      const myId = action.myPlayerId;
+      const players = state.players.map((p) => ({
+        ...clonePlayerData(p),
+        token: p.id === myId ? action.myToken : p.token,
+        connected: p.isBot
+          ? true
+          : typeof action.connectedByPlayerId[p.id] === 'boolean'
+            ? action.connectedByPlayerId[p.id]
+            : p.id === myId,
+      }));
+      const hostPlayer = players.find((p) => p.id === myId);
+      const label =
+        action.hostName ||
+        (hostPlayer ? formatPlayerDisplayName(hostPlayer, players) : `Joueur ${myId + 1}`);
+      const j = appendJournal(state.journal, state.journalSeq, {
+        kind: 'INFO',
+        playerId: myId,
+        text: `👑 ${label} reprend l'hébergement`,
+      });
+      const safePhase = state.phase === 'ROLLING' ? 'ROLL' : state.phase;
+      const myIdx = Math.max(0, players.findIndex((p) => p.id === myId));
+      return {
+        ...state,
+        mode: 'MULTI_HOST',
+        myPlayerId: myId,
+        players,
+        phase: safePhase,
+        viewingPlayerIdx:
+          state.viewingPlayerIdx >= 0 && state.viewingPlayerIdx < players.length
+            ? state.viewingPlayerIdx
+            : myIdx,
+        journal: j.journal,
+        journalSeq: j.journalSeq,
+        lastEffects: [
+          {
+            type: 'TOAST',
+            message: `👑 ${label} reprend l'hébergement`,
+            duration: 2800,
+          },
+        ],
+        lastNetEvents: [null],
+      };
+    }
+
+    case 'STEP_DOWN_TO_GUEST': {
+      if (state.screen !== 'GAME') return state;
+      return {
+        ...state,
+        mode: 'MULTI_GUEST',
+        lastEffects: [],
+        lastNetEvents: [],
       };
     }
 
@@ -1617,10 +1690,19 @@ function reduceGameAction(state: GameState, action: GameAction): GameState {
 
     case 'HOST_SET_PLAYER_CONNECTED': {
       if (state.mode !== 'MULTI_HOST') return state;
-      const idx = state.players.findIndex((p) => p.token === action.token);
+      const idx =
+        typeof action.playerId === 'number'
+          ? state.players.findIndex((p) => p.id === action.playerId)
+          : state.players.findIndex((p) => p.token === action.token);
       if (idx === -1) return state;
       const players = state.players.map((p, i) =>
-        i === idx ? { ...p, connected: action.connected } : p,
+        i === idx
+          ? {
+              ...p,
+              connected: action.connected,
+              token: action.connected && action.token ? action.token : p.token,
+            }
+          : p,
       );
       return {
         ...state,
