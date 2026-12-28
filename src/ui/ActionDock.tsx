@@ -14,6 +14,7 @@ export interface ActionDockProps {
   onConfirmPhase1: () => void;
   onConfirmPhase2: () => void;
   onSkipOfflineP1?: () => void;
+  onSkipOfflineTurn?: () => void;
   onBackToMySheet?: () => void;
   onShowVictoryModal: () => void;
 }
@@ -26,6 +27,7 @@ export function ActionDock({
   onConfirmPhase1,
   onConfirmPhase2,
   onSkipOfflineP1,
+  onSkipOfflineTurn,
   onBackToMySheet,
   onShowVictoryModal,
 }: ActionDockProps) {
@@ -79,14 +81,28 @@ export function ActionDock({
         </button>
       );
     } else {
+      const canSkipOfflineActive =
+        state.mode === 'MULTI_HOST' && activePlayer.connected === false && Boolean(onSkipOfflineTurn);
       content = (
-        <button
-          type="button"
-          disabled
-          className="btn-3d btn-slate w-full py-3.5 sm:py-4 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2"
-        >
-          <span>⏳</span> Au tour de {activeAv.emoji} {activeDisp} de lancer...
-        </button>
+        <>
+          <button
+            type="button"
+            disabled
+            className="btn-3d btn-slate flex-1 py-3.5 sm:py-4 rounded-2xl font-display font-bold text-base sm:text-lg flex items-center justify-center gap-2"
+          >
+            <span>⏳</span> Au tour de {activeAv.emoji} {activeDisp} de lancer...
+          </button>
+          {canSkipOfflineActive && (
+            <button
+              id="dock-btn-skip-offline-turn"
+              type="button"
+              onClick={onSkipOfflineTurn}
+              className="btn-3d btn-danger px-3.5 py-3.5 sm:py-4 rounded-2xl font-bold text-xs shrink-0"
+            >
+              ⏭️ Passer absent
+            </button>
+          )}
+        </>
       );
     }
   } else if (state.phase === 'ROLLING') {
@@ -258,15 +274,32 @@ export function ActionDock({
     }
   } else if (state.phase === 'PHASE_2') {
     if (activePlayer.isBot || (isMulti && !isMyTurn)) {
+      const canSkipOfflineActive =
+        state.mode === 'MULTI_HOST' &&
+        !activePlayer.isBot &&
+        activePlayer.connected === false &&
+        Boolean(onSkipOfflineTurn);
       content = (
-        <button
-          type="button"
-          disabled
-          className="btn-3d btn-slate w-full py-3.5 rounded-2xl font-display font-bold text-base"
-        >
-          {activePlayer.isBot ? '🤖' : '🎨'} {activeAv.emoji} {activeDisp}
-          {activePlayer.isBot ? ' (IA)' : ''} joue Blanc + Couleur...
-        </button>
+        <>
+          <button
+            type="button"
+            disabled
+            className="btn-3d btn-slate flex-1 py-3.5 rounded-2xl font-display font-bold text-base"
+          >
+            {activePlayer.isBot ? '🤖' : '🎨'} {activeAv.emoji} {activeDisp}
+            {activePlayer.isBot ? ' (IA)' : ''} joue Blanc + Couleur...
+          </button>
+          {canSkipOfflineActive && (
+            <button
+              id="dock-btn-skip-offline-turn"
+              type="button"
+              onClick={onSkipOfflineTurn}
+              className="btn-3d btn-danger px-3.5 py-3.5 rounded-2xl font-bold text-xs shrink-0"
+            >
+              ⏭️ Passer absent
+            </button>
+          )}
+        </>
       );
     } else if (isMulti && state.viewingPlayerIdx !== state.myPlayerId) {
       content = (

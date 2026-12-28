@@ -218,6 +218,7 @@ export interface GameContextValue {
   confirmPhase1: () => void;
   confirmPhase2: () => void;
   skipOfflinePhase1: () => void;
+  skipOfflineTurn: () => void;
   applyLockLoserAlt: (loserId: number, row: RowKey, idx: number) => void;
   toggleWhiteDieP2: (dieKey: WhiteDieKey) => void;
   selectViewingPlayer: (playerIdx: number) => void;
@@ -1271,6 +1272,10 @@ export function GameProvider({
     dispatch({ type: 'HOST_SKIP_OFFLINE_P1' });
   }, []);
 
+  const skipOfflineTurn = useCallback(() => {
+    dispatch({ type: 'HOST_SKIP_OFFLINE_TURN' });
+  }, []);
+
   const applyLockLoserAlt = useCallback((loserId: number, row: RowKey, idx: number) => {
     const cur = stateRef.current;
     if (cur.mode === 'MULTI_GUEST') {
@@ -1408,6 +1413,7 @@ export function GameProvider({
     confirmPhase1,
     confirmPhase2,
     skipOfflinePhase1,
+    skipOfflineTurn,
     applyLockLoserAlt,
     toggleWhiteDieP2: (dieKey) => dispatch({ type: 'SELECT_WHITE_DIE_P2', dieKey }),
     selectViewingPlayer: (playerIdx) => dispatch({ type: 'SELECT_VIEWING_PLAYER', playerIdx }),

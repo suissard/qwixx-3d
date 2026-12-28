@@ -103,6 +103,7 @@ function GameShell() {
     confirmPhase1,
     confirmPhase2,
     skipOfflinePhase1,
+    skipOfflineTurn,
     applyLockLoserAlt,
     toggleWhiteDieP2,
     selectViewingPlayer,
@@ -309,6 +310,7 @@ function GameShell() {
             onConfirmPhase1={confirmPhase1}
             onConfirmPhase2={confirmPhase2}
             onSkipOfflineP1={skipOfflinePhase1}
+            onSkipOfflineTurn={skipOfflineTurn}
             onBackToMySheet={backToMySheet}
             onShowVictoryModal={openVictoryModal}
           />

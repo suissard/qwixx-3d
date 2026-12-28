@@ -436,6 +436,7 @@ export type GameAction =
   | { type: 'HOST_SET_P1_PICK'; playerId: number; pick: CellPick | null }
   | { type: 'HOST_PROCESS_P1_CONFIRM'; playerId: number; pick: CellPick | null }
   | { type: 'HOST_SKIP_OFFLINE_P1' }
+  | { type: 'HOST_SKIP_OFFLINE_TURN' }
   | { type: 'HOST_SET_P2_PICK'; playerId: number; pick: CellPick | null }
   | { type: 'HOST_PROCESS_P2_CONFIRM'; playerId: number; pick: CellPick | null }
   | { type: 'HOST_SET_PLAYER_CONNECTED'; token: string; connected: boolean; playerId?: number }
@@ -1664,6 +1665,46 @@ function reduceGameAction(state: GameState, action: GameAction): GameState {
         return finalizePhase1State(intermediate, []);
       }
       return intermediate;
+    }
+
+    case 'HOST_SKIP_OFFLINE_TURN': {
+      if (state.mode !== 'MULTI_HOST') return state;
+      if (state.phase !== 'ROLL' && state.phase !== 'PHASE_2') return state;
+      const activeP = state.players[state.activePlayerIdx];
+      if (!activeP || activeP.connected !== false || activeP.id === state.myPlayerId) return state;
+      const nextActiveIdx = (state.activePlayerIdx + 1) % state.players.length;
+      const nextP = state.players[nextActiveIdx];
+      const nextAv = getPlayerAvatar(nextP);
+      const skippedDisp = formatPlayerDisplayName(activeP, state.players);
+      const j = appendJournal(state.journal, state.journalSeq, {
+        kind: 'INFO',
+        playerId: activeP.id,
+        text: `⏭️ Tour de ${skippedDisp} passé (déconnecté)`,
+      });
+      const myIdx = Math.max(0, state.players.findIndex((p) => p.id === state.myPlayerId));
+      return {
+        ...state,
+        activePlayerIdx: nextActiveIdx,
+        viewingPlayerIdx: myIdx,
+        phase: 'ROLL',
+        activeCrossedInPhase1: false,
+        phase2Pick: null,
+        localTempPick: null,
+        selectedWhiteDieForP2: null,
+        lockArbitrationNotices: {},
+        lastAnimatedKey: null,
+        journal: j.journal,
+        journalSeq: j.journalSeq,
+        lastEffects: [
+          { type: 'SOUND', name: 'next' },
+          {
+            type: 'TOAST',
+            message: `🎲 Au tour de ${nextAv.emoji} ${formatPlayerDisplayName(nextP, state.players)} !`,
+            duration: 1800,
+          },
+        ],
+        lastNetEvents: [{ kind: 'NEXT_TURN' }],
+      };
     }
 
     case 'HOST_SET_P2_PICK': {
