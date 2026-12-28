@@ -15,6 +15,7 @@ import { GameJournal } from './ui/GameJournal';
 import { ManualAllSheets } from './ui/ManualAllSheets';
 import { ManualDiceSection } from './ui/ManualDiceSection';
 import { OfflineSetupPanel } from './ui/OfflineSetupPanel';
+import { PalmaresPage } from './ui/PalmaresPage';
 import { PasteCodeModal } from './ui/PasteCodeModal';
 import { PlayerStatusStrip } from './ui/PlayerStatusStrip';
 import { ProfileModal } from './ui/ProfileModal';
@@ -40,7 +41,9 @@ function GameShell() {
     shakeKey,
     rulesOpen,
     profileOpen,
+    palmaresOpen,
     confirmQuitOpen,
+    history,
     qrScanner,
     pasteModal,
     storageAvailable,
@@ -108,6 +111,7 @@ function GameShell() {
     toggleSound,
     setRulesOpen,
     setProfileOpen,
+    setPalmaresOpen,
     setConfirmQuitOpen,
     saveDeviceProfile,
   } = useGame();
@@ -128,7 +132,12 @@ function GameShell() {
       <FxCanvas />
       <ToastBanner message={toast.message} visible={toast.visible} />
 
-      {state.screen === 'SETUP' ? (
+      {palmaresOpen ? (
+        <PalmaresPage
+          history={history}
+          onClose={() => setPalmaresOpen(false)}
+        />
+      ) : state.screen === 'SETUP' ? (
         <SetupScreen
           setup={setup}
           onSelectTab={selectTab}
@@ -141,6 +150,7 @@ function GameShell() {
           onSetAiSpeed={setAiSpeed}
           onStartLocal={() => startGame('LOCAL')}
           onStartManual={() => startGame('MANUAL')}
+          onOpenPalmares={() => setPalmaresOpen(true)}
           onOpenProfile={() => setProfileOpen(true)}
           onOpenRules={() => setRulesOpen(true)}
           wifiPanel={
@@ -192,6 +202,7 @@ function GameShell() {
         <GameJournal
           entries={state.journal}
           players={state.players}
+          onOpenPalmares={() => setPalmaresOpen(true)}
           onClose={toggleJournal}
         />
       ) : (

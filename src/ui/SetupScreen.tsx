@@ -22,6 +22,7 @@ export interface SetupScreenProps {
   onSetAiSpeed: (speed: AiSpeed) => void;
   onStartLocal: () => void;
   onStartManual: () => void;
+  onOpenPalmares: () => void;
   onOpenProfile: () => void;
   onOpenRules: () => void;
   wifiPanel?: ReactNode;
@@ -62,6 +63,7 @@ export function SetupScreen({
   onSetAiSpeed,
   onStartLocal,
   onStartManual,
+  onOpenPalmares,
   onOpenProfile,
   onOpenRules,
   wifiPanel,
@@ -364,26 +366,36 @@ export function SetupScreen({
         )}
         </div>
 
-        {/* Boutons Profil & Règles communs */}
-        <div className="shrink-0 grid grid-cols-2 gap-2 mt-2 sm:mt-3">
+        {/* Boutons Palmarès, Profil & Règles communs */}
+        <div className="shrink-0 grid grid-cols-3 gap-1.5 sm:gap-2 mt-2 sm:mt-3">
+          <button
+            id="btn-open-palmares-setup"
+            type="button"
+            onClick={onOpenPalmares}
+            className="btn-3d btn-slate py-2 sm:py-2.5 px-2 sm:px-3 rounded-2xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-1"
+          >
+            <span>🏆</span>
+            <span className="truncate">Palmarès</span>
+          </button>
           <button
             id="btn-open-profile-setup"
             type="button"
             onClick={onOpenProfile}
-            className="btn-3d btn-slate py-2 sm:py-2.5 px-3 rounded-2xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 truncate"
+            className="btn-3d btn-slate py-2 sm:py-2.5 px-2 sm:px-3 rounded-2xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-1 truncate"
           >
             <span id="setup-profile-emoji">{myProfAv.emoji}</span>
             <span id="setup-profile-label" className="truncate">
-              {setup.wifiProfile.name ? `Profil (${setup.wifiProfile.name})` : 'Mon profil'}
+              {setup.wifiProfile.name || 'Profil'}
             </span>
           </button>
           <button
             id="btn-open-rules-setup"
             type="button"
             onClick={onOpenRules}
-            className="btn-3d btn-slate py-2 sm:py-2.5 px-3 rounded-2xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5"
+            className="btn-3d btn-slate py-2 sm:py-2.5 px-2 sm:px-3 rounded-2xl font-semibold text-xs sm:text-sm flex items-center justify-center gap-1"
           >
-            <span>📖</span> Règles (30s)
+            <span>📖</span>
+            <span className="truncate">Règles</span>
           </button>
         </div>
       </div>

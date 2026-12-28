@@ -9,12 +9,14 @@ import {
 export interface GameJournalProps {
   entries: ReadonlyArray<JournalEntry>;
   players: ReadonlyArray<PlayerData>;
+  onOpenPalmares?: () => void;
   onClose: () => void;
 }
 
 export function GameJournal({
   entries,
   players,
+  onOpenPalmares,
   onClose,
 }: GameJournalProps) {
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -47,14 +49,26 @@ export function GameJournal({
               {entries.length}
             </span>
           </div>
-          <button
-            id="btn-close-journal"
-            type="button"
-            onClick={onClose}
-            className="btn-3d btn-slate px-3 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-bold shrink-0"
-          >
-            ← Retour
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenPalmares && (
+              <button
+                id="btn-open-palmares-journal"
+                type="button"
+                onClick={onOpenPalmares}
+                className="btn-3d btn-slate px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-bold shrink-0"
+              >
+                🏆 Palmarès
+              </button>
+            )}
+            <button
+              id="btn-close-journal"
+              type="button"
+              onClick={onClose}
+              className="btn-3d btn-slate px-3 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-bold shrink-0"
+            >
+              ← Retour
+            </button>
+          </div>
         </header>
 
         <div
