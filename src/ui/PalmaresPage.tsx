@@ -14,6 +14,9 @@ export interface PalmaresPageProps {
 
 export function PalmaresPage({ history, now, onClose }: PalmaresPageProps) {
   const standings = computeStandings(history);
+  const displayNameByKey = new Map(standings.map((s) => [s.key, s.name]));
+  const resolveDisplayName = (rawName: string): string =>
+    displayNameByKey.get(normalizePlayerName(rawName)) ?? rawName;
   const games = history.games;
   const topWinner = standings.length > 0 && standings[0].wins > 0 ? standings[0] : null;
   const referenceNow = now ?? Date.now();
@@ -202,6 +205,8 @@ export function PalmaresPage({ history, now, onClose }: PalmaresPageProps) {
                   {games.map((game) => {
                     const normWinner =
                       game.winnerName !== null ? normalizePlayerName(game.winnerName) : null;
+                    const winnerDisplayName =
+                      game.winnerName !== null ? resolveDisplayName(game.winnerName) : null;
                     const dateLabel = formatHistoryDate(game.endedAt, referenceNow);
                     const modeLabel = formatHistoryMode(game.mode);
 
@@ -226,9 +231,9 @@ export function PalmaresPage({ history, now, onClose }: PalmaresPageProps) {
                             )}
                           </div>
 
-                          {game.winnerName ? (
+                          {winnerDisplayName ? (
                             <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-400/15 border border-amber-400/35 text-amber-200">
-                              🏆 {game.winnerName}
+                              🏆 {winnerDisplayName}
                             </span>
                           ) : (
                             <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-700/70 border border-white/15 text-slate-300">
@@ -253,7 +258,9 @@ export function PalmaresPage({ history, now, onClose }: PalmaresPageProps) {
                                 }`}
                               >
                                 <span>{p.emoji}</span>
-                                <span className="max-w-[96px] truncate">{p.name}</span>
+                                <span className="max-w-[96px] truncate">
+                                  {resolveDisplayName(p.name)}
+                                </span>
                                 <span
                                   className={
                                     isWinner ? 'text-amber-300 font-display' : 'text-slate-100 font-semibold'

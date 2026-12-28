@@ -247,6 +247,12 @@ describe('Palmarès — enregistrement unique en fin de partie et interface UI',
     expect(recentText).toContain('23/12');
     expect(recentText).not.toMatch(/\d{4}-\d{2}-\d{2}/);
     expect(recentText).toContain('Égalité');
+
+    // Alignement cosmétique : la partie saisie avec « maman » s'affiche « 🏆 Maman » comme dans le classement
+    const yesterdayCard = container.querySelector<HTMLElement>('[data-game-record="g-yesterday"]')!;
+    expect(yesterdayCard).toBeTruthy();
+    expect(yesterdayCard.textContent).toContain('🏆 Maman');
+    expect(yesterdayCard.textContent).not.toContain('maman');
   });
 
   it('4. enregistre aussi la partie côté invité (MULTI_GUEST) dans son localStorage avec les scores de tous les joueurs et sans doublon sur deux GAME_OVER', async () => {
