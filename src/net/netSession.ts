@@ -2728,6 +2728,7 @@ export class NetSession {
         token: '',
         tokenHash: '',
         peerId: p.peerId || '',
+        activePeerId: p.activePeerId || '',
         send: () => {},
         close: () => {},
       }));
