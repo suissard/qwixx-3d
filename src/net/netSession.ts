@@ -62,8 +62,12 @@ export type WifiSubView = 'CHOICE' | 'PAIRING' | 'HOST_LOBBY' | 'GUEST_LOBBY';
 export type OfflineSubView = 'CHOICE' | 'HOST_VIEW' | 'GUEST_ANSWER' | 'GUEST_LOBBY';
 export type AlertTone = 'info' | 'error' | 'success';
 export type HostConnTone = 'waiting' | 'connecting' | 'connected' | 'warning';
-export type FailoverBannerKind = 'HOST_LOST' | 'RECONNECTING' | 'HOST_PROMOTED';
-export type FailoverBannerTone = 'warning' | 'info' | 'success';
+export type FailoverBannerKind =
+  | 'HOST_LOST'
+  | 'RECONNECTING'
+  | 'HOST_PROMOTED'
+  | 'RECONNECT_FAILED';
+export type FailoverBannerTone = 'warning' | 'info' | 'success' | 'error';
 
 const LEGACY_TOKEN_STORAGE_KEY = 'qwixx_token_v3';
 
@@ -82,15 +86,18 @@ export interface FailoverBanner {
   message: string;
   tone: FailoverBannerTone;
   hostName?: string;
+  retryable?: boolean;
 }
 
 export interface PeerAdapter {
+  peerId?: string;
   send: (obj: NetMessage) => void;
   close: () => void;
 }
 
 export interface InternalLobbyPeer extends LobbyPlayerSpec {
   peerId: string;
+  activePeerId: string;
   tokenHash: string;
   adapter?: PeerAdapter;
   send: (obj: NetMessage) => void;
@@ -106,6 +113,7 @@ export interface NetSessionSnapshot {
   hostEpoch: number;
   hostPlayerId: number;
   hostPeerId: string;
+  guestConnectedToHost: boolean;
   roster: RosterEntry[];
   failoverBanner: FailoverBanner | null;
   savedSession: SavedRoomSession | null;
@@ -182,6 +190,7 @@ export interface NetSessionOptions {
   hostSilenceTimeoutMs?: number;
   failoverProbeTimeoutMs?: number;
   failoverReconnectTimeoutMs?: number;
+  failoverBannerAutoDismissMs?: number;
   callbacks: NetSessionCallbacks;
 }
 
@@ -207,6 +216,7 @@ export class NetSession {
   private hostSilenceTimeoutMs: number;
   private failoverProbeTimeoutMs: number;
   private failoverReconnectTimeoutMs: number;
+  private failoverBannerAutoDismissMs: number;
   private callbacks: NetSessionCallbacks;
 
   private peer: PeerLike | null = null;
@@ -251,6 +261,9 @@ export class NetSession {
 
   // Reconnect tracking (when yielding / following HOST_CLAIM)
   private reconnectingToHostPeerId = '';
+  private reconnectTimer: unknown = null;
+  private failoverBannerTimer: unknown = null;
+  private guestConnectedToHost = true;
 
   // Heartbeat / silence detection
   private heartbeatTimer: unknown = null;
@@ -281,6 +294,7 @@ export class NetSession {
     this.hostSilenceTimeoutMs = options.hostSilenceTimeoutMs ?? 9000;
     this.failoverProbeTimeoutMs = options.failoverProbeTimeoutMs ?? 2500;
     this.failoverReconnectTimeoutMs = options.failoverReconnectTimeoutMs ?? 8000;
+    this.failoverBannerAutoDismissMs = options.failoverBannerAutoDismissMs ?? 4500;
     this.callbacks = options.callbacks;
 
     this.savedSession = loadRoomSession(this.storage);
@@ -360,9 +374,57 @@ export class NetSession {
   }
 
   dismissFailoverBanner(): void {
+    this.clearFailoverBannerTimer();
     if (!this.failoverBanner) return;
     this.failoverBanner = null;
     this.emitChange();
+  }
+
+  isGuestConnectedToHost(): boolean {
+    if (this.role !== 'GUEST') return true;
+    if (this.transport === 'WIFI') {
+      return this.guestConnectedToHost && Boolean(this.wifiHostConn && this.wifiHostConn.open);
+    }
+    if (this.transport === 'OFFLINE') {
+      return (
+        this.guestConnectedToHost &&
+        Boolean(this.offlineGuestDc && this.offlineGuestDc.readyState === 'open')
+      );
+    }
+    return false;
+  }
+
+  getActivePeerId(playerId: number): string {
+    return this.lobbyPeers.find((p) => p.id === playerId)?.activePeerId || '';
+  }
+
+  retryHostReconnect(): void {
+    if (this.role !== 'GUEST' || this.transport !== 'WIFI') return;
+    this.clearFailoverBannerTimer();
+    this.clearReconnectTimer();
+    this.guestConnectedToHost = false;
+
+    const targetHostPeerId = this.hostPeerId;
+    if (this.peer && targetHostPeerId && targetHostPeerId !== this.myPeerId) {
+      this.failoverBanner = {
+        kind: 'RECONNECTING',
+        message: '🔄 Reconnexion à la partie…',
+        tone: 'info',
+        hostName: this.pendingPromotedHostName || this.failoverBanner?.hostName,
+      };
+      this.emitChange();
+      this.reconnectGuestToNewHost(targetHostPeerId);
+      return;
+    }
+
+    if (this.savedSession) {
+      this.resumeSavedWifiGame();
+      return;
+    }
+
+    if (this.hasAuthoritativeGameState()) {
+      this.beginHostFailover();
+    }
   }
 
   getSnapshot(): NetSessionSnapshot {
@@ -375,6 +437,7 @@ export class NetSession {
       hostEpoch: this.hostEpoch,
       hostPlayerId: this.hostPlayerId,
       hostPeerId: this.hostPeerId,
+      guestConnectedToHost: this.isGuestConnectedToHost(),
       roster: this.roster.map((r) => ({ ...r })),
       failoverBanner: this.failoverBanner ? { ...this.failoverBanner } : null,
       savedSession: this.savedSession ? { ...this.savedSession } : null,
@@ -394,6 +457,7 @@ export class NetSession {
         botLevel: p.botLevel || 'medium',
         connected: p.connected,
         peerId: p.peerId || undefined,
+        activePeerId: p.activePeerId || undefined,
       })),
       offlinePairingOpen: this.offlinePairingOpen,
       currentOfferStr: this.currentOfferStr,
@@ -433,7 +497,10 @@ export class NetSession {
 
   private isInHostGame(): boolean {
     const gs = this.callbacks.getGameState();
-    return gs.mode === 'MULTI_HOST' && gs.screen === 'GAME';
+    return (
+      gs.screen === 'GAME' &&
+      (gs.mode === 'MULTI_HOST' || (this.role === 'HOST' && this.hasAuthoritativeGameState()))
+    );
   }
 
   private hasAuthoritativeGameState(): boolean {
@@ -514,7 +581,54 @@ export class NetSession {
     }
   }
 
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== null) {
+      this.timers.clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+  }
+
+  private clearFailoverBannerTimer(): void {
+    if (this.failoverBannerTimer !== null) {
+      this.timers.clearTimeout(this.failoverBannerTimer);
+      this.failoverBannerTimer = null;
+    }
+  }
+
+  private scheduleFailoverBannerAutoDismiss(delayMs = this.failoverBannerAutoDismissMs): void {
+    this.clearFailoverBannerTimer();
+    if (this.failoverBanner?.kind !== 'HOST_PROMOTED' || delayMs <= 0) return;
+    const attemptId = this.wifiAttemptId;
+    this.failoverBannerTimer = this.timers.setTimeout(() => {
+      this.failoverBannerTimer = null;
+      if (attemptId !== this.wifiAttemptId) return;
+      if (this.failoverBanner?.kind === 'HOST_PROMOTED') {
+        this.failoverBanner = null;
+        this.emitChange();
+      }
+    }, delayMs);
+  }
+
+  private maybeDismissPromotedBannerOnConvergence(immediate = false): void {
+    if (this.failoverBanner?.kind !== 'HOST_PROMOTED') return;
+    const humans = this.roster.filter((r) => !r.isBot);
+    const allHumansConnected = humans.length > 0 && humans.every((r) => r.connected);
+    const allSurvivorsConnected =
+      humans.length > 0 &&
+      humans.every((r) => r.playerId === this.failoverLostHostId || r.connected);
+
+    if (immediate && (allHumansConnected || allSurvivorsConnected)) {
+      this.clearFailoverBannerTimer();
+      this.failoverBanner = null;
+      return;
+    }
+    if (allHumansConnected || allSurvivorsConnected) {
+      this.scheduleFailoverBannerAutoDismiss();
+    }
+  }
+
   private clearFailoverTimersAndProbes(): void {
+    this.clearReconnectTimer();
     if (this.failoverProbeTimer !== null) {
       this.timers.clearTimeout(this.failoverProbeTimer);
       this.failoverProbeTimer = null;
@@ -599,6 +713,7 @@ export class NetSession {
     }
     this.clearHeartbeatTimers();
     this.clearFailoverTimersAndProbes();
+    this.clearFailoverBannerTimer();
     this.closeAuxiliaryConns();
     this.failoverInProgress = false;
     this.resumeActive = false;
@@ -606,6 +721,7 @@ export class NetSession {
     this.resumeCurrentTarget = '';
     this.resumeSaved = null;
     this.reconnectingToHostPeerId = '';
+    this.guestConnectedToHost = true;
 
     try {
       if (this.wifiHostConn) this.wifiHostConn.close();
@@ -673,6 +789,7 @@ export class NetSession {
             token: hostToken,
             tokenHash: hashToken(hostToken),
             peerId: this.myPeerId,
+            activePeerId: this.myPeerId,
             name: prof.name.trim() || 'Hôte',
             emoji: prof.emoji || getAvatarPreset(prof.avatarIdx).emoji,
             avatarIdx: prof.avatarIdx,
@@ -730,6 +847,7 @@ export class NetSession {
 
   private attachIncomingPeerConnection(attemptId: number, conn: PeerConnectionLike): void {
     const adapter: PeerAdapter = {
+      peerId: conn.peer,
       send: (obj) => {
         try {
           if (conn.open) conn.send(obj);
@@ -782,6 +900,18 @@ export class NetSession {
         hostPeerId: this.hostPeerId,
       };
       adapter.send(pong);
+      // Si un pair nous sonde pendant une bascule alors que notre lien hôte est déjà tombé,
+      // démarrer aussitôt la procédure de reprise sans attendre le silence heartbeat.
+      if (
+        this.role === 'GUEST' &&
+        !this.failoverInProgress &&
+        this.hasAuthoritativeGameState() &&
+        msg.fromPeerId &&
+        msg.fromPeerId !== this.hostPeerId &&
+        (!this.wifiHostConn || !this.wifiHostConn.open)
+      ) {
+        this.beginHostFailover();
+      }
       return;
     }
 
@@ -1132,15 +1262,13 @@ export class NetSession {
       return;
     }
 
-    // Reconnexion vers un hôte promu qui vient lui-même de tomber
+    // Reconnexion vers un hôte promu injoignable : signaler un état d'erreur explicite + bouton Réessayer
     if (this.reconnectingToHostPeerId && err?.type === 'peer-unavailable') {
-      const deadHostId = this.hostPlayerId;
-      this.reconnectingToHostPeerId = '';
-      if (this.hasAuthoritativeGameState()) {
-        this.failoverDeadIds.add(deadHostId);
-        this.beginHostFailover();
-        return;
-      }
+      const hostLabel = this.pendingPromotedHostName || this.failoverBanner?.hostName || 'le nouvel hôte';
+      this.handleGuestReconnectFailed(
+        `⚠️ Impossible de joindre ${hostLabel} — connexion perdue`,
+      );
+      return;
     }
 
     // Perte de l'hôte en cours de partie via erreur pair
@@ -1187,8 +1315,10 @@ export class NetSession {
 
     const attemptId = this.wifiAttemptId;
     this.failoverInProgress = true;
+    this.guestConnectedToHost = false;
     this.clearHeartbeatTimers();
     this.clearFailoverTimersAndProbes();
+    this.clearFailoverBannerTimer();
 
     try {
       this.wifiHostConn?.close();
@@ -1323,6 +1453,32 @@ export class NetSession {
             hostPeerId: msg.hostPeerId,
             roomCode: this.roomCode,
           });
+        } else if (this.failoverProbeTimer !== null) {
+          // Le candidat prioritaire est vivant mais n'a pas encore promu : lui laisser un court délai
+          // et relancer un PING avant de le considérer injoignable.
+          this.timers.clearTimeout(this.failoverProbeTimer);
+          this.failoverProbeTimer = this.timers.setTimeout(() => {
+            this.failoverProbeTimer = null;
+            if (attemptId !== this.wifiAttemptId || !this.failoverInProgress) return;
+            if (this.failoverProbeTarget?.playerId !== candidate.playerId) return;
+            try {
+              if (conn.open) {
+                conn.send({
+                  type: 'PING',
+                  ts: Date.now(),
+                  epoch: this.hostEpoch,
+                  fromPlayerId: this.myPlayerId,
+                  fromPeerId: this.myPeerId,
+                });
+              }
+            } catch {
+              // ignore
+            }
+            this.failoverProbeTimer = this.timers.setTimeout(
+              onProbeTimeout,
+              this.failoverProbeTimeoutMs,
+            );
+          }, Math.min(600, Math.floor(this.failoverProbeTimeoutMs / 2)));
         }
       }
     });
@@ -1373,7 +1529,9 @@ export class NetSession {
     }
 
     this.clearFailoverTimersAndProbes();
+    this.clearFailoverBannerTimer();
     this.failoverInProgress = false;
+    this.guestConnectedToHost = true;
 
     const nextEpoch = this.hostEpoch + 1;
     this.role = 'HOST';
@@ -1397,6 +1555,7 @@ export class NetSession {
         token: isSelf ? myToken : '',
         tokenHash: isSelf ? myTokenHash : r?.tokenHash || '',
         peerId: isSelf ? this.myPeerId : r?.peerId || '',
+        activePeerId: isSelf ? this.myPeerId : '',
         name: p.name,
         emoji: p.emoji || getAvatarPreset(p.avatarIdx).emoji,
         avatarIdx: p.avatarIdx,
@@ -1560,6 +1719,8 @@ export class NetSession {
     this.hostPlayerId = msg.hostPlayerId;
     this.hostPeerId = msg.hostPeerId;
     this.pendingPromotedHostName = hostName;
+    this.guestConnectedToHost = false;
+    this.clearFailoverBannerTimer();
 
     if (wasHost) {
       this.callbacks.onStepDownToGuest?.({
@@ -1591,12 +1752,16 @@ export class NetSession {
 
   private reconnectGuestToNewHost(targetHostPeerId: string): void {
     if (!this.peer) {
-      this.failFailoverAndReturnToSetup("Impossible de se reconnecter au nouvel hôte.");
+      this.handleGuestReconnectFailed(
+        '⚠️ Non connecté au nouvel hôte — reconnexion impossible',
+      );
       return;
     }
 
     const attemptId = this.wifiAttemptId;
+    this.clearReconnectTimer();
     this.reconnectingToHostPeerId = targetHostPeerId;
+    this.guestConnectedToHost = false;
     this.resumeActive = false;
 
     try {
@@ -1607,6 +1772,17 @@ export class NetSession {
 
     const conn = this.peer.connect(targetHostPeerId, { reliable: true });
     this.wifiHostConn = conn;
+
+    // Garde-fou : si le nouvel hôte ne renvoie jamais GAME_STATE, afficher un état d'erreur explicite + Réessayer
+    this.reconnectTimer = this.timers.setTimeout(() => {
+      this.reconnectTimer = null;
+      if (attemptId !== this.wifiAttemptId) return;
+      if (!this.reconnectingToHostPeerId || this.wifiHostConn !== conn) return;
+      const hostLabel = this.pendingPromotedHostName || this.failoverBanner?.hostName || 'le nouvel hôte';
+      this.handleGuestReconnectFailed(
+        `⚠️ Délai dépassé pour joindre ${hostLabel} — non connecté`,
+      );
+    }, this.failoverReconnectTimeoutMs);
 
     conn.on('open', () => {
       if (attemptId !== this.wifiAttemptId || this.wifiHostConn !== conn) return;
@@ -1630,26 +1806,71 @@ export class NetSession {
 
     conn.on('close', () => {
       if (attemptId !== this.wifiAttemptId || this.wifiHostConn !== conn) return;
-      this.reconnectingToHostPeerId = '';
+      if (this.reconnectingToHostPeerId) {
+        const hostLabel =
+          this.pendingPromotedHostName || this.failoverBanner?.hostName || 'le nouvel hôte';
+        this.handleGuestReconnectFailed(
+          `⚠️ Connexion interrompue avec ${hostLabel} — non connecté`,
+        );
+        return;
+      }
+      this.guestConnectedToHost = false;
       this.handleGuestDisconnectedFromHost();
     });
 
     conn.on('error', () => {
       if (attemptId !== this.wifiAttemptId || this.wifiHostConn !== conn) return;
-      this.reconnectingToHostPeerId = '';
+      if (this.reconnectingToHostPeerId) {
+        const hostLabel =
+          this.pendingPromotedHostName || this.failoverBanner?.hostName || 'le nouvel hôte';
+        this.handleGuestReconnectFailed(
+          `⚠️ Impossible de joindre ${hostLabel} — non connecté`,
+        );
+        return;
+      }
+      this.guestConnectedToHost = false;
       this.handleGuestDisconnectedFromHost();
     });
+  }
+
+  private handleGuestReconnectFailed(reason: string): void {
+    this.clearReconnectTimer();
+    this.clearFailoverTimersAndProbes();
+    this.clearFailoverBannerTimer();
+    this.failoverInProgress = false;
+    this.reconnectingToHostPeerId = '';
+    this.guestConnectedToHost = false;
+
+    const failedConn = this.wifiHostConn;
+    this.wifiHostConn = null;
+    try {
+      failedConn?.close();
+    } catch {
+      // ignore
+    }
+
+    this.failoverBanner = {
+      kind: 'RECONNECT_FAILED',
+      message: reason,
+      tone: 'error',
+      hostName: this.pendingPromotedHostName || this.failoverBanner?.hostName,
+      retryable: true,
+    };
+    this.callbacks.onToast?.(reason, 3000);
+    this.emitChange();
   }
 
   private failFailoverAndReturnToSetup(reason: string): void {
     const prevTransport = this.transport === 'OFFLINE' ? 'OFFLINE' : 'WIFI';
     this.clearHeartbeatTimers();
     this.clearFailoverTimersAndProbes();
+    this.clearFailoverBannerTimer();
     this.closeAuxiliaryConns();
     this.failoverInProgress = false;
     this.failoverBanner = null;
     this.reconnectingToHostPeerId = '';
     this.resumeActive = false;
+    this.guestConnectedToHost = true;
 
     try {
       this.wifiHostConn?.close();
@@ -1715,6 +1936,7 @@ export class NetSession {
         token: hostToken,
         tokenHash: hashToken(hostToken),
         peerId: '',
+        activePeerId: '',
         name: prof.name.trim() || 'Hôte',
         emoji: prof.emoji || getAvatarPreset(prof.avatarIdx).emoji,
         avatarIdx: prof.avatarIdx,
@@ -1998,6 +2220,15 @@ export class NetSession {
     this.lastAuthoritativeGameState = this.buildHostGamePayloadFor(state, this.myPlayerId, event);
     this.persistCurrentSession(true);
     this.startHostHeartbeat();
+    if (this.failoverBanner?.kind === 'HOST_PROMOTED') {
+      if (event && (event.kind === 'ROLL_START' || event.kind === 'PHASE_1_START')) {
+        this.clearFailoverBannerTimer();
+        this.failoverBanner = null;
+        this.emitChange();
+      } else {
+        this.maybeDismissPromotedBannerOnConvergence(false);
+      }
+    }
     this.lobbyPeers.forEach((p) => {
       if (!p.isHost && p.connected && p.send) {
         p.send(this.buildHostGamePayloadFor(state, p.id, event));
@@ -2036,6 +2267,7 @@ export class NetSession {
       token: `bot_${Date.now().toString(36)}_${this.lobbyPeers.length}`,
       tokenHash: '',
       peerId: '',
+      activePeerId: '',
       name,
       emoji: getAvatarPreset(avatarIdx).emoji,
       avatarIdx,
@@ -2083,6 +2315,7 @@ export class NetSession {
     if (this.isInHostGame()) {
       peerEntry.connected = false;
       peerEntry.adapter = undefined;
+      peerEntry.activePeerId = '';
       this.roster = buildRosterForRecipient(this.lobbyPeers, this.myPlayerId);
       this.callbacks.onToast?.(`⚠️ ${av.emoji} ${peerEntry.name} s'est déconnecté`, 2200);
       this.callbacks.onHostPeerConnectionChange?.(
@@ -2218,9 +2451,16 @@ export class NetSession {
           existing.tokenHash = hashToken(msg.token);
           this.tokenToPlayerId.set(existing.token, existing.id);
         }
-        if (typeof msg.peerId === 'string' && msg.peerId.length > 0) {
-          existing.peerId = msg.peerId;
+        const remotePeerId =
+          (typeof adapter.peerId === 'string' && adapter.peerId.length > 0
+            ? adapter.peerId
+            : typeof msg.peerId === 'string' && msg.peerId.length > 0
+              ? msg.peerId
+              : '') || existing.peerId;
+        if (remotePeerId) {
+          existing.peerId = remotePeerId;
         }
+        existing.activePeerId = this.transport === 'WIFI' ? remotePeerId : '';
         existing.adapter = adapter;
         existing.send = adapter.send;
         existing.close = adapter.close;
@@ -2261,6 +2501,7 @@ export class NetSession {
           };
           this.roster = buildRosterForRecipient(this.lobbyPeers, this.myPlayerId);
           this.persistCurrentSession(true);
+          this.maybeDismissPromotedBannerOnConvergence(false);
           adapter.send(this.buildHostGamePayloadFor(syncedState, existing.id, null));
           this.broadcastGameState(syncedState, null);
         } else {
@@ -2297,11 +2538,18 @@ export class NetSession {
         typeof msg.token === 'string' && msg.token.trim().length > 0
           ? msg.token
           : `p_${Math.random().toString(36).slice(2, 9)}${Date.now().toString(36)}`;
+      const remotePeerId =
+        typeof adapter.peerId === 'string' && adapter.peerId.length > 0
+          ? adapter.peerId
+          : typeof msg.peerId === 'string'
+            ? msg.peerId
+            : '';
       const newPeer: InternalLobbyPeer = {
         id: this.lobbyPeers.length,
         token: newToken,
         tokenHash: hashToken(newToken),
-        peerId: typeof msg.peerId === 'string' ? msg.peerId : '',
+        peerId: remotePeerId,
+        activePeerId: this.transport === 'WIFI' ? remotePeerId : '',
         name: nameRes.value,
         emoji: emRes.value,
         avatarIdx: avIdx,
@@ -2335,7 +2583,11 @@ export class NetSession {
           (msg.token && p.token === msg.token) ||
           (typeof msg.playerId === 'number' && p.id === msg.playerId),
       );
-      if (!lobbySender) return;
+      if (!lobbySender || !lobbySender.connected || lobbySender.adapter !== adapter) return;
+      if (this.transport === 'WIFI') {
+        if (!lobbySender.activePeerId) return;
+        if (adapter.peerId && adapter.peerId !== lobbySender.activePeerId) return;
+      }
       const nameRes = validatePlayerName(msg.name, lobbySender.name);
       const emRes = validateEmojiInput(
         msg.emoji,
@@ -2367,7 +2619,7 @@ export class NetSession {
     }
 
     const gs = this.callbacks.getGameState();
-    if (gs.mode !== 'MULTI_HOST') return;
+    if (!this.isInHostGame()) return;
     if (!('token' in msg) || typeof msg.token !== 'string') return;
     const mappedId = this.tokenToPlayerId.get(msg.token);
     const sender =
@@ -2375,6 +2627,14 @@ export class NetSession {
         ? gs.players.find((p) => p.id === mappedId)
         : gs.players.find((p) => p.token === msg.token);
     if (!sender) return;
+
+    // Durcissement par pair actif : ignorer tout message provenant d'un pair non reconnecté ou zombie
+    const lobbySender = this.lobbyPeers.find((p) => !p.isBot && p.id === sender.id);
+    if (!lobbySender || !lobbySender.connected || lobbySender.adapter !== adapter) return;
+    if (this.transport === 'WIFI') {
+      if (!lobbySender.activePeerId) return;
+      if (adapter.peerId && adapter.peerId !== lobbySender.activePeerId) return;
+    }
 
     if (msg.type === 'REQUEST_ROLL') {
       if (gs.phase === 'ROLL' && gs.players[gs.activePlayerIdx]?.id === sender.id) {
@@ -2520,6 +2780,8 @@ export class NetSession {
     if (msg.type === 'GAME_STATE') {
       this.resumeActive = false;
       this.reconnectingToHostPeerId = '';
+      this.clearReconnectTimer();
+      this.guestConnectedToHost = true;
       if (msg.transport === 'WIFI' || msg.transport === 'OFFLINE') {
         this.transport = msg.transport;
       }
@@ -2544,8 +2806,20 @@ export class NetSession {
           tone: 'success',
           hostName: promotedName,
         };
-      } else if (this.failoverBanner?.kind === 'RECONNECTING') {
+        this.maybeDismissPromotedBannerOnConvergence(false);
+      } else if (
+        this.failoverBanner?.kind === 'RECONNECTING' ||
+        this.failoverBanner?.kind === 'RECONNECT_FAILED'
+      ) {
+        this.clearFailoverBannerTimer();
         this.failoverBanner = null;
+      } else if (this.failoverBanner?.kind === 'HOST_PROMOTED') {
+        if (msg.event && (msg.event.kind === 'ROLL_START' || msg.event.kind === 'PHASE_1_START')) {
+          this.clearFailoverBannerTimer();
+          this.failoverBanner = null;
+        } else {
+          this.maybeDismissPromotedBannerOnConvergence(false);
+        }
       }
 
       if (this.transport === 'WIFI') {
@@ -2576,6 +2850,7 @@ export class NetSession {
     }
     this.clearHeartbeatTimers();
     this.clearFailoverTimersAndProbes();
+    this.clearFailoverBannerTimer();
     this.closeAuxiliaryConns();
     this.failoverInProgress = false;
     this.failoverDeadIds.clear();
@@ -2586,6 +2861,7 @@ export class NetSession {
     this.resumeSaved = null;
     this.reconnectingToHostPeerId = '';
     this.pendingPromotedHostName = '';
+    this.guestConnectedToHost = true;
     this.failoverBanner = null;
 
     if (resetPairing) {

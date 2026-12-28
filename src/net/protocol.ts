@@ -31,6 +31,7 @@ export interface LobbyPeerPublic {
   botLevel: AiLevel;
   connected: boolean;
   peerId?: string;
+  activePeerId?: string;
 }
 
 export interface JoinMessage {

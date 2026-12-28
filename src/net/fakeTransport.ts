@@ -26,11 +26,13 @@ export class FakeDataConnection implements PeerConnectionLike {
   private emitter = new FakeEmitter();
   private _open = false;
   private _closed = false;
+  readonly peer?: string;
   partner: FakeDataConnection | null = null;
   private onDisposeCallback: () => void;
 
-  constructor(onDisposeCallback: () => void) {
+  constructor(onDisposeCallback: () => void, peer?: string) {
     this.onDisposeCallback = onDisposeCallback;
+    this.peer = peer;
   }
 
   get open(): boolean {
@@ -233,7 +235,7 @@ export class FakePeerNetwork {
         clientCounted = false;
         this._activeConnections = Math.max(0, this._activeConnections - 1);
       }
-    });
+    }, targetId);
 
     if (this.dropConnections) {
       // Simulate non-responding host: never emit open or error
@@ -257,7 +259,7 @@ export class FakePeerNetwork {
         hostCounted = false;
         this._activeConnections = Math.max(0, this._activeConnections - 1);
       }
-    });
+    }, source.id);
 
     clientConn.partner = hostConn;
     hostConn.partner = clientConn;

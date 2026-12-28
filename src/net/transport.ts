@@ -7,6 +7,7 @@ export interface PeerErrorLike {
 
 export interface PeerConnectionLike {
   readonly open: boolean;
+  readonly peer?: string;
   send(data: unknown): void;
   close(): void;
   on(event: 'open', cb: () => void): void;
@@ -49,6 +50,10 @@ class PeerJsConnectionAdapter implements PeerConnectionLike {
 
   get open(): boolean {
     return this.conn.open && !this.closedNotified;
+  }
+
+  get peer(): string | undefined {
+    return this.conn.peer;
   }
 
   send(data: unknown): void {
