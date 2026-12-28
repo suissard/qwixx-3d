@@ -856,6 +856,7 @@ function reduceGameAction(state: GameState, action: GameAction): GameState {
       const myIdx = Math.max(0, players.findIndex((p) => p.id === myId));
       return {
         ...state,
+        gameId: state.gameId || generateGameRecordId(),
         mode: 'MULTI_HOST',
         myPlayerId: myId,
         players,
@@ -1027,8 +1028,22 @@ function reduceGameAction(state: GameState, action: GameAction): GameState {
         }
       }
 
+      const isNewRemoteGame =
+        wasSetup ||
+        ev?.kind === 'GAME_START' ||
+        (prevPhase === 'GAME_OVER' && msg.phase !== 'GAME_OVER') ||
+        !state.gameId;
+      const nextGameId = isNewRemoteGame ? generateGameRecordId() : state.gameId;
+      const baseRounds = isNewRemoteGame ? 0 : state.rounds;
+      const nextRounds =
+        ev?.kind === 'PHASE_1_START' || (phaseChanged && msg.phase === 'PHASE_1')
+          ? baseRounds + 1
+          : baseRounds;
+
       return {
         ...state,
+        gameId: nextGameId,
+        rounds: nextRounds,
         screen: 'GAME',
         mode: 'MULTI_GUEST',
         myPlayerId: myId,

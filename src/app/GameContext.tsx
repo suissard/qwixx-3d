@@ -21,6 +21,7 @@ import {
   buildAiDecisionState,
   buildGameRecord,
   buildProfileUpdateMessage,
+  canRecordFinalGameState,
   chooseMove,
   createInitialGameState,
   createInitialSetupState,
@@ -259,10 +260,17 @@ const CLOSED_PASTE: PasteModalState = {
 export function GameProvider({
   children,
   netOptions,
+  historyStorage,
 }: {
   children: ReactNode;
   netOptions?: NetProviderOptions;
+  historyStorage?: StorageLike | null;
 }) {
+  const resolveHistoryStorage = () =>
+    historyStorage !== undefined ? historyStorage : getBrowserStorage();
+  const historyStorageRef = useRef<StorageLike | null>(resolveHistoryStorage());
+  historyStorageRef.current = resolveHistoryStorage();
+
   const [setup, setSetup] = useState<SetupState>(buildInitialSetupFromStorage);
   const [state, dispatch] = useReducer(gameReducer, undefined, createInitialGameState);
   const [wifiCodeInput, setWifiCodeInput] = useState('');
@@ -275,7 +283,7 @@ export function GameProvider({
   const [profileOpen, setProfileOpen] = useState(false);
   const [palmaresOpen, setPalmaresOpen] = useState(false);
   const [confirmQuitOpen, setConfirmQuitOpen] = useState(false);
-  const [history, setHistory] = useState<HistoryStore>(() => loadHistory(getBrowserStorage()));
+  const [history, setHistory] = useState<HistoryStore>(() => loadHistory(resolveHistoryStorage()));
   const [qrScanner, setQrScanner] = useState<QrScannerState>(CLOSED_SCANNER);
   const [pasteModal, setPasteModal] = useState<PasteModalState>(CLOSED_PASTE);
 
@@ -475,21 +483,18 @@ export function GameProvider({
     }
   }, [state.screen, state.phase, state.viewingPlayerIdx]);
 
-  // Enregistrement automatique unique en fin de partie (hors MULTI_GUEST : seul l'hôte enregistre en multijoueur)
+  // Enregistrement automatique unique en fin de partie (chaque appareil enregistre SA partie, local et multijoueur)
   useEffect(() => {
-    if (state.screen !== 'GAME' || state.phase !== 'GAME_OVER') return;
-    if (state.mode === 'MULTI_GUEST') return;
+    if (!canRecordFinalGameState(state)) return;
     const gameId = state.gameId;
-    if (!gameId || recordedGameIdRef.current === gameId) return;
+    if (recordedGameIdRef.current === gameId) return;
 
     recordedGameIdRef.current = gameId;
-    const cur = stateRef.current;
-    if (cur.players.length === 0) return;
 
     const historyMode: HistoryGameMode =
-      cur.mode === 'LOCAL'
+      state.mode === 'LOCAL'
         ? 'LOCAL'
-        : cur.mode === 'MANUAL'
+        : state.mode === 'MANUAL'
           ? 'MANUAL'
           : netSessionRef.current?.transport === 'OFFLINE'
             ? 'OFFLINE'
@@ -498,14 +503,14 @@ export function GameProvider({
     const record = buildGameRecord({
       id: gameId,
       mode: historyMode,
-      players: cur.players,
-      rounds: cur.rounds > 0 ? cur.rounds : undefined,
+      players: state.players,
+      rounds: state.rounds > 0 ? state.rounds : undefined,
     });
     const nextStore = recordGame(historyRef.current, record);
     historyRef.current = nextStore;
-    saveHistory(nextStore, getBrowserStorage());
+    saveHistory(nextStore, historyStorageRef.current);
     setHistory(nextStore);
-  }, [state.screen, state.phase, state.gameId, state.mode]);
+  }, [state]);
 
   // Process one-shot side effects emitted by the pure gameReducer
   useEffect(() => {

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildGameRecord,
+  canRecordFinalGameState,
   computeStandings,
   createEmptyHistoryStore,
+  createInitialGameState,
   createPlayerData,
   formatHistoryDate,
   HISTORY_STORAGE_KEY,
@@ -275,5 +277,37 @@ describe('Module pur history.ts — stockage, assainissement et palmarès', () =
     expect(formatHistoryDate(sameDay, now)).toBe("aujourd'hui");
     expect(formatHistoryDate(yesterday, now)).toBe('hier');
     expect(formatHistoryDate(earlier, now)).toBe('23/12');
+  });
+
+  it('6. canRecordFinalGameState accepte un état final complet (local ou MULTI_GUEST) et rejette les états vides ou partiels', () => {
+    const p0 = createPlayerData(0, 'Maman', 0, null);
+    p0.rows.red = [0, 1, 2];
+    const p1 = createPlayerData(1, 'Papa', 1, null);
+    p1.penalties = 4;
+
+    const validGuest = {
+      ...createInitialGameState(),
+      screen: 'GAME' as const,
+      phase: 'GAME_OVER' as const,
+      mode: 'MULTI_GUEST' as const,
+      myPlayerId: 1,
+      gameId: 'guest-game-1',
+      players: [p0, p1],
+    };
+    expect(canRecordFinalGameState(validGuest)).toBe(true);
+
+    // État vide (aucun joueur)
+    expect(canRecordFinalGameState({ ...validGuest, players: [] })).toBe(false);
+
+    // État partiel côté invité (le joueur local myPlayerId est absent)
+    expect(canRecordFinalGameState({ ...validGuest, myPlayerId: 99 })).toBe(false);
+
+    // Hors GAME_OVER ou sans gameId
+    expect(canRecordFinalGameState({ ...validGuest, phase: 'PHASE_2' })).toBe(false);
+    expect(canRecordFinalGameState({ ...validGuest, gameId: '' })).toBe(false);
+
+    // Pénalités invalides (NaN)
+    const brokenPlayer = { ...p1, penalties: Number.NaN };
+    expect(canRecordFinalGameState({ ...validGuest, players: [p0, brokenPlayer] })).toBe(false);
   });
 });

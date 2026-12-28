@@ -1,6 +1,7 @@
+import { ROW_KEYS } from './constants';
 import { getPlayerAvatar } from './profile';
 import { getTotalScore } from './rules';
-import type { PlayerData, StorageLike } from './types';
+import type { GameState, PlayerData, StorageLike } from './types';
 
 export const HISTORY_STORAGE_KEY = 'qwixx.history.v1';
 export const MAX_HISTORY_GAMES = 100;
@@ -269,6 +270,48 @@ export function recordGame(store: HistoryStore, game: GameRecord): HistoryStore 
     version: 1,
     games: merged.slice(0, MAX_HISTORY_GAMES),
   };
+}
+
+/**
+ * Vérifie qu'un état final de partie est complet et exploitable pour
+ * l'enregistrement dans l'historique local de l'appareil.
+ * Refuse les états hors GAME_OVER, sans identifiant de partie, sans joueurs,
+ * avec des scores incomplets/invalides, ou (en MULTI_GUEST) sans le joueur local.
+ */
+export function canRecordFinalGameState(
+  state:
+    | Pick<GameState, 'screen' | 'phase' | 'gameId' | 'mode' | 'myPlayerId' | 'players'>
+    | null
+    | undefined,
+): boolean {
+  if (!state || state.screen !== 'GAME' || state.phase !== 'GAME_OVER') return false;
+  if (typeof state.gameId !== 'string' || state.gameId.trim().length === 0) return false;
+  if (!Array.isArray(state.players) || state.players.length === 0) return false;
+
+  for (const p of state.players) {
+    if (!p || typeof p !== 'object') return false;
+    if (typeof p.id !== 'number' || !Number.isFinite(p.id)) return false;
+    if (typeof p.name !== 'string' || p.name.trim().length === 0) return false;
+    if (!p.rows || typeof p.rows !== 'object') return false;
+    if (!p.locks || typeof p.locks !== 'object') return false;
+    for (const rowKey of ROW_KEYS) {
+      const cells = p.rows[rowKey];
+      if (!Array.isArray(cells)) return false;
+      if (!cells.every((c) => typeof c === 'number' && Number.isFinite(c))) return false;
+      if (typeof p.locks[rowKey] !== 'boolean') return false;
+    }
+    if (typeof p.penalties !== 'number' || !Number.isFinite(p.penalties) || p.penalties < 0) {
+      return false;
+    }
+    if (!Number.isFinite(getTotalScore(p))) return false;
+  }
+
+  if (state.mode === 'MULTI_GUEST') {
+    const hasMyPlayer = state.players.some((p) => p.id === state.myPlayerId);
+    if (!hasMyPlayer) return false;
+  }
+
+  return true;
 }
 
 /**
