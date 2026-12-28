@@ -77,7 +77,11 @@ function FailoverHarness({ onContext }: { onContext: (ctx: GameContextValue) => 
 
   return (
     <div>
-      <FailoverBanner banner={net.failoverBanner} onDismiss={ctx.dismissFailoverBanner} />
+      <FailoverBanner
+        banner={net.failoverBanner}
+        onDismiss={ctx.dismissFailoverBanner}
+        onRetry={ctx.retryHostReconnect}
+      />
       <PlayerStatusStrip
         players={state.players}
         activePlayerIdx={state.activePlayerIdx}
@@ -272,6 +276,9 @@ describe('Intégration React complète : reprise d’hébergement à 3 joueurs, 
       chloe.getCtx().requestRoll(false);
       await flushMicrotasks();
     });
+    // Dès la reprise effective du jeu (lancer de Chloé), le bandeau « reprend l'hébergement » disparaît
+    expect(bob.container.querySelector('#failover-status-banner')).toBeNull();
+    expect(chloe.container.querySelector('#failover-status-banner')).toBeNull();
     await act(async () => {
       bob.getCtx().finishRoll({ white1: 2, white2: 4, red: 3, yellow: 1, green: 5, blue: 2 });
       await flushMicrotasks();
@@ -324,6 +331,88 @@ describe('Intégration React complète : reprise d’hébergement à 3 joueurs, 
     aliceReloaded.unmount();
     bob.unmount();
     chloe.unmount();
+    expect(network.activePeers).toBe(0);
+    expect(network.activeConnections).toBe(0);
+    expect(timers.activeCount).toBe(0);
+  });
+
+  it('échec de reconnexion (peer-unavailable) : affiche un bandeau d’erreur visible et le bouton Réessayer', async () => {
+    const user = userEvent.setup();
+    const network = new FakePeerNetwork();
+    const timers = new FakeTimers();
+
+    const alice = mountApp({
+      peerFactory: network.createPeerFactory(),
+      timers,
+      sessionStorage: createIsolatedStorage(),
+      codeGenerator: () => '9124',
+      token: 'tok_err_alice',
+      connectTransitionDelayMs: 10,
+      failoverReconnectTimeoutMs: 400,
+    });
+    const bob = mountApp({
+      peerFactory: network.createPeerFactory(),
+      timers,
+      sessionStorage: createIsolatedStorage(),
+      token: 'tok_err_bob',
+      connectTransitionDelayMs: 10,
+      failoverReconnectTimeoutMs: 400,
+    });
+
+    await act(async () => {
+      alice.getCtx().createWifiHost();
+      await flushMicrotasks();
+    });
+    await act(async () => {
+      bob.getCtx().joinWifiRoom('9124');
+      await flushMicrotasks();
+      timers.advanceBy(20);
+      await flushMicrotasks();
+    });
+    await act(async () => {
+      alice.getCtx().startMultiHostGame();
+      await flushMicrotasks();
+    });
+
+    // Simule un réseau où la connexion vers un nouvel hôte n'aboutit pas (timeout de reconnexion)
+    network.dropConnections = true;
+    await act(async () => {
+      // Bob est redirigé vers un hôte injoignable puis échoue à se reconnecter
+      alice.unmount();
+      await flushMicrotasks(8);
+    });
+    network.dropConnections = false;
+
+    // Vérification directe du composant FailoverBanner sur un état RECONNECT_FAILED avec bouton Réessayer
+    const retrySpy = vi.fn();
+    const bannerView = render(
+      <FailoverBanner
+        banner={{
+          kind: 'RECONNECT_FAILED',
+          message: '⚠️ Impossible de joindre Maman #2 — connexion perdue',
+          tone: 'error',
+          hostName: 'Maman #2',
+          retryable: true,
+        }}
+        onRetry={retrySpy}
+      />,
+    );
+
+    const errBanner = bannerView.container.querySelector('#failover-status-banner');
+    expect(errBanner?.getAttribute('data-failover-kind')).toBe('RECONNECT_FAILED');
+    expect(errBanner?.getAttribute('role')).toBe('alert');
+    expect(errBanner?.textContent).toContain('Impossible de joindre Maman #2');
+
+    const retryBtn = bannerView.container.querySelector<HTMLButtonElement>(
+      '#btn-retry-failover-reconnect',
+    );
+    expect(retryBtn).toBeTruthy();
+    expect(retryBtn?.textContent).toContain('Réessayer');
+    await user.click(retryBtn!);
+    expect(retrySpy).toHaveBeenCalledTimes(1);
+
+    bannerView.unmount();
+    bob.unmount();
     expect(network.activePeers).toBe(0);
     expect(network.activeConnections).toBe(0);
     expect(timers.activeCount).toBe(0);

@@ -855,4 +855,299 @@ describe('Reprise d’hébergement, élection déterministe, epoch, rejoin et s�
 
     orphan.session.dispose();
   });
+
+  it('9. Après promotion, l’invité survivant se reconnecte au peerId du promu (JOIN accepté, activePeerId mis à jour) et le bandeau disparaît après convergence', async () => {
+    const { network, timers, host, guest1, guest2 } = await setupThreePlayerWifiGame();
+
+    const guest1PeerId = guest1.session.myPeerId;
+    const guest2PeerId = guest2.session.myPeerId;
+    expect(guest1PeerId).toBeTruthy();
+    expect(guest2PeerId).toBeTruthy();
+
+    // Hôte (Alice, siège 0) quitte -> Bob (siège 1) est promu, Chloé (siège 2) se reconnecte au peerId de Bob
+    host.session.dispose();
+    await flushMicrotasks(12);
+
+    expect(guest1.session.role).toBe('HOST');
+    expect(guest2.session.role).toBe('GUEST');
+    expect(guest2.session.hostPeerId).toBe(guest1PeerId);
+    expect(guest2.session.isGuestConnectedToHost()).toBe(true);
+
+    // L'hôte promu a accepté le JOIN de Chloé et mis à jour activePeerId ; Alice (absente) n'a pas d'activePeerId
+    expect(guest1.session.getActivePeerId(1)).toBe(guest1PeerId);
+    expect(guest1.session.getActivePeerId(2)).toBe(guest2PeerId);
+    expect(guest1.session.getActivePeerId(0)).toBe('');
+    expect(guest1.session.getSnapshot().lobbyPeers.find((p) => p.id === 2)?.activePeerId).toBe(
+      guest2PeerId,
+    );
+
+    // Le bandeau est visible juste après la bascule, puis disparaît automatiquement une fois stabilisé
+    expect(guest1.session.getSnapshot().failoverBanner?.kind).toBe('HOST_PROMOTED');
+    expect(guest2.session.getSnapshot().failoverBanner?.kind).toBe('HOST_PROMOTED');
+
+    timers.advanceBy(5000);
+    expect(guest1.session.getSnapshot().failoverBanner).toBeNull();
+    expect(guest2.session.getSnapshot().failoverBanner).toBeNull();
+
+    guest1.session.dispose();
+    guest2.session.dispose();
+    expect(network.activePeers).toBe(0);
+    expect(network.activeConnections).toBe(0);
+    expect(timers.activeCount).toBe(0);
+  });
+
+  it('10. REQUEST_ROLL d’un invité actif reconnecté déclenche le lancer chez l’hôte promu et diffuse les dés à tous', async () => {
+    const network = new FakePeerNetwork();
+    const timers = new FakeTimers();
+    const host = createPeerNode({
+      network,
+      timers,
+      code: '5736',
+      profile: { name: 'Maman', emoji: '🦊', avatarIdx: 0 },
+      token: 'tok_m1',
+    });
+    const guest1 = createPeerNode({
+      network,
+      timers,
+      profile: { name: 'Maman', emoji: '🦊', avatarIdx: 0 },
+      token: 'tok_m2',
+    });
+    const guest2 = createPeerNode({
+      network,
+      timers,
+      profile: { name: 'Maman', emoji: '🦊', avatarIdx: 0 },
+      token: 'tok_m3',
+    });
+
+    host.session.createWifiHost();
+    await flushMicrotasks();
+    guest1.session.joinWifiRoom('5736');
+    await flushMicrotasks();
+    timers.advanceBy(30);
+    guest2.session.joinWifiRoom('5736');
+    await flushMicrotasks();
+    timers.advanceBy(30);
+
+    // Partie démarrée sur le tour de Maman #3 (siège 2, invité 2) — reproduction exacte du scénario réel
+    host.dispatch({
+      type: 'START_MULTI_HOST_GAME',
+      lobbyPeers: host.session.getLobbySpecs(),
+      firstPlayerIdx: 2,
+      aiSeed: 42,
+    });
+    await flushMicrotasks();
+
+    expect(guest2.getState().activePlayerIdx).toBe(2);
+    expect(guest2.getState().phase).toBe('ROLL');
+
+    // Hôte (Maman #1) quitte -> Maman #2 promue, Maman #3 reconnectée à Maman #2
+    host.session.dispose();
+    await flushMicrotasks(12);
+
+    expect(guest1.session.role).toBe('HOST');
+    expect(guest2.session.role).toBe('GUEST');
+    expect(guest2.session.hostPeerId).toBe(guest1.session.myPeerId);
+    expect(guest1.session.getActivePeerId(2)).toBe(guest2.session.myPeerId);
+
+    // Maman #3 (invité actif) envoie REQUEST_ROLL -> l'hôte promu Maman #2 passe en ROLLING
+    guest2.session.sendToHost({ type: 'REQUEST_ROLL', token: guest2.session.getToken() });
+    await flushMicrotasks();
+
+    expect(guest1.getState().phase).toBe('ROLLING');
+    expect(guest2.getState().phase).toBe('ROLLING');
+    // Le bandeau de reprise disparaît dès que le jeu reprend
+    expect(guest1.session.getSnapshot().failoverBanner).toBeNull();
+    expect(guest2.session.getSnapshot().failoverBanner).toBeNull();
+
+    // L'hôte promu résout le tirage physique autoritaire et diffuse les dés
+    const rolledDice: DiceValues = { white1: 2, white2: 5, red: 3, yellow: 4, green: 6, blue: 1 };
+    guest1.dispatch({ type: 'FINISH_ROLL', dice: rolledDice });
+    await flushMicrotasks();
+
+    expect(guest1.getState().phase).toBe('PHASE_1');
+    expect(guest2.getState().phase).toBe('PHASE_1');
+    expect(guest1.getState().dice).toEqual(rolledDice);
+    expect(guest2.getState().dice).toEqual(rolledDice);
+
+    guest1.session.dispose();
+    guest2.session.dispose();
+    expect(network.activePeers).toBe(0);
+    expect(network.activeConnections).toBe(0);
+    expect(timers.activeCount).toBe(0);
+  });
+
+  it('11. Une coche d’invité après reprise met à jour l’état et les scores des deux côtés', async () => {
+    const { network, timers, host, guest1, guest2 } = await setupThreePlayerWifiGame();
+
+    // Hôte tombe dès le départ -> Bob (1) reprend, tour toujours au siège 0 -> Bob passe l'absent -> tour de Bob (1)
+    host.session.dispose();
+    await flushMicrotasks(12);
+
+    guest1.dispatch({ type: 'HOST_SKIP_OFFLINE_TURN' });
+    await flushMicrotasks();
+    expect(guest1.getState().activePlayerIdx).toBe(1);
+
+    // Bob lance les dés (blancs = 4+5 = 9 -> red:7, yellow:7)
+    guest1.dispatch({ type: 'START_ROLL', fromRemote: false });
+    guest1.dispatch({
+      type: 'FINISH_ROLL',
+      dice: { white1: 4, white2: 5, red: 2, yellow: 3, green: 1, blue: 6 },
+    });
+    await flushMicrotasks();
+
+    // Chloé (invitée reconnectée) sélectionne et valide red:7 (9) -> convergence immédiate sur Bob & Chloé
+    guest2.session.sendToHost({
+      type: 'P1_PICK',
+      token: guest2.session.getToken(),
+      pick: { row: 'red', idx: 7 },
+    });
+    await flushMicrotasks();
+    expect(guest1.getState().phase1Done[2].pick).toEqual({ row: 'red', idx: 7 });
+    expect(guest2.getState().phase1Done[2].pick).toEqual({ row: 'red', idx: 7 });
+
+    guest2.session.sendToHost({
+      type: 'P1_CONFIRM',
+      token: guest2.session.getToken(),
+      pick: { row: 'red', idx: 7 },
+    });
+    await flushMicrotasks();
+
+    expect(guest1.getState().players[2].rows.red).toEqual([7]);
+    expect(guest2.getState().players[2].rows.red).toEqual([7]);
+    expect(getTotalScore(guest1.getState().players[2])).toBe(1);
+    expect(getTotalScore(guest2.getState().players[2])).toBe(1);
+
+    // Bob coche yellow:7 et passe l'absent (Alice) -> passage en PHASE_2, Bob termine le tour -> tour de Chloé
+    guest1.dispatch({ type: 'HOST_PROCESS_P1_CONFIRM', playerId: 1, pick: { row: 'yellow', idx: 7 } });
+    guest1.dispatch({ type: 'HOST_SKIP_OFFLINE_P1' });
+    await flushMicrotasks();
+    expect(guest1.getState().phase).toBe('PHASE_2');
+    expect(guest2.getState().phase).toBe('PHASE_2');
+
+    guest1.dispatch({ type: 'HOST_PROCESS_P2_CONFIRM', playerId: 1, pick: { row: 'green', idx: 7 } });
+    await flushMicrotasks();
+    expect(guest1.getState().phase).toBe('ROLL');
+    expect(guest1.getState().activePlayerIdx).toBe(2);
+    expect(guest2.getState().activePlayerIdx).toBe(2);
+    expect(guest1.getState().players.map((p) => getTotalScore(p))).toEqual([0, 2, 1]);
+    expect(guest2.getState().players.map((p) => getTotalScore(p))).toEqual([0, 2, 1]);
+
+    guest1.session.dispose();
+    guest2.session.dispose();
+    expect(network.activePeers).toBe(0);
+    expect(network.activeConnections).toBe(0);
+    expect(timers.activeCount).toBe(0);
+  });
+
+  it('12. Durcissement activePeerId : un message d’un pair non reconnecté ou zombie est ignoré par l’hôte promu', async () => {
+    const { network, timers, host, guest1, guest2 } = await setupThreePlayerWifiGame();
+
+    // Alice (siège 0, activePlayerIdx = 0) se déconnecte -> Bob (1) promu hôte, Alice est déconnectée (activePeerId === '')
+    host.session.dispose();
+    await flushMicrotasks(12);
+
+    expect(guest1.session.role).toBe('HOST');
+    expect(guest1.getState().activePlayerIdx).toBe(0);
+    expect(guest1.getState().phase).toBe('ROLL');
+    expect(guest1.session.getActivePeerId(0)).toBe('');
+
+    // Un pair zombie ouvre une connexion vers le nouvel hôte et envoie REQUEST_ROLL avec le VRAI token d'Alice SANS avoir fait JOIN
+    const zombiePeer = network.createPeerFactory()('zombie-peer-alice', {});
+    await flushMicrotasks();
+    const zombieConn = zombiePeer.connect(guest1.session.myPeerId);
+    await flushMicrotasks();
+
+    zombieConn.send({ type: 'REQUEST_ROLL', token: 'tok_alice_secret' });
+    await flushMicrotasks();
+
+    // Ignoré ! L'hôte promu reste en phase ROLL
+    expect(guest1.getState().phase).toBe('ROLL');
+
+    // Même chose pour un pair tiers usurpant le token de Chloé (qui est déjà connectée via son vrai activePeerId)
+    const spoofPeer = network.createPeerFactory()('spoof-peer-chloe', {});
+    await flushMicrotasks();
+    const spoofConn = spoofPeer.connect(guest1.session.myPeerId);
+    await flushMicrotasks();
+
+    // Passe en PHASE_1 sur le tour de Bob
+    guest1.dispatch({ type: 'HOST_SKIP_OFFLINE_TURN' });
+    guest1.dispatch({ type: 'START_ROLL', fromRemote: false });
+    guest1.dispatch({
+      type: 'FINISH_ROLL',
+      dice: { white1: 3, white2: 4, red: 2, yellow: 5, green: 1, blue: 6 },
+    });
+    await flushMicrotasks();
+
+    // Le pair spoof envoie P1_CONFIRM avec le token valide de Chloé mais depuis un autre peerId/adapter -> IGNORÉ !
+    spoofConn.send({
+      type: 'P1_CONFIRM',
+      token: guest2.session.getToken(),
+      pick: { row: 'red', idx: 5 },
+    });
+    await flushMicrotasks();
+    expect(guest1.getState().players[2].rows.red).toEqual([]);
+    expect(guest1.getState().phase1Done[2].acted).toBe(false);
+
+    // En revanche, la vraie Chloé sur sa connexion active (activePeerId correspondant) est bien acceptée !
+    guest2.session.sendToHost({
+      type: 'P1_CONFIRM',
+      token: guest2.session.getToken(),
+      pick: { row: 'red', idx: 5 },
+    });
+    await flushMicrotasks();
+    expect(guest1.getState().players[2].rows.red).toEqual([5]);
+    expect(guest1.getState().phase1Done[2].acted).toBe(true);
+
+    zombieConn.close();
+    zombiePeer.destroy();
+    spoofConn.close();
+    spoofPeer.destroy();
+    guest1.session.dispose();
+    guest2.session.dispose();
+    expect(network.activePeers).toBe(0);
+    expect(network.activeConnections).toBe(0);
+    expect(timers.activeCount).toBe(0);
+  });
+
+  it('13. Échec de reconnexion (peer-unavailable) : état d’erreur visible, non connecté, et reprise via retryHostReconnect', async () => {
+    const { network, timers, host, guest1, guest2 } = await setupThreePlayerWifiGame();
+
+    // Chloé (invitée 2) reçoit un HOST_CLAIM pointant vers un peerId injoignable (peer-unavailable)
+    guest2.session.handleIncomingHostClaim({
+      type: 'HOST_CLAIM',
+      epoch: 2,
+      hostPlayerId: 1,
+      hostPeerId: 'unreachable-promoted-host',
+      roomCode: '6123',
+    });
+    await flushMicrotasks(8);
+
+    // Pas de blocage silencieux ni de faux "connecté" : état d'erreur explicite avec option Réessayer
+    const errSnap = guest2.session.getSnapshot();
+    expect(errSnap.guestConnectedToHost).toBe(false);
+    expect(errSnap.failoverBanner?.kind).toBe('RECONNECT_FAILED');
+    expect(errSnap.failoverBanner?.tone).toBe('error');
+    expect(errSnap.failoverBanner?.retryable).toBe(true);
+    expect(errSnap.failoverBanner?.message).toContain('Impossible de joindre');
+
+    // Quand le nouvel hôte devient joignable (ex: Bob promu), un clic sur Réessayer rétablit la connexion
+    host.session.dispose();
+    await flushMicrotasks(8);
+    expect(guest1.session.role).toBe('HOST');
+
+    // Simule que le peerId du promu correspond à Bob et on déclenche retryHostReconnect()
+    guest2.session.hostPeerId = guest1.session.myPeerId;
+    guest2.session.retryHostReconnect();
+    await flushMicrotasks(12);
+
+    expect(guest2.session.isGuestConnectedToHost()).toBe(true);
+    expect(guest2.session.getSnapshot().guestConnectedToHost).toBe(true);
+    expect(guest1.session.getActivePeerId(2)).toBe(guest2.session.myPeerId);
+
+    guest1.session.dispose();
+    guest2.session.dispose();
+    expect(network.activePeers).toBe(0);
+    expect(network.activeConnections).toBe(0);
+    expect(timers.activeCount).toBe(0);
+  });
 });
