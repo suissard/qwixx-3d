@@ -1320,12 +1320,13 @@ export class NetSession {
     this.clearFailoverTimersAndProbes();
     this.clearFailoverBannerTimer();
 
+    const oldConn = this.wifiHostConn;
+    this.wifiHostConn = null;
     try {
-      this.wifiHostConn?.close();
+      oldConn?.close();
     } catch {
       // ignore
     }
-    this.wifiHostConn = null;
 
     this.failoverLostHostId = this.hostPlayerId;
     const lostEntry = this.roster.find((r) => r.playerId === this.failoverLostHostId);
@@ -1764,8 +1765,10 @@ export class NetSession {
     this.guestConnectedToHost = false;
     this.resumeActive = false;
 
+    const oldConn = this.wifiHostConn;
+    this.wifiHostConn = null;
     try {
-      this.wifiHostConn?.close();
+      oldConn?.close();
     } catch {
       // ignore
     }
