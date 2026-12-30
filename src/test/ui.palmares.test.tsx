@@ -21,6 +21,9 @@ import {
 } from '../sim';
 import { PalmaresPage } from '../ui/PalmaresPage';
 
+/** Test d'intégration : rendus complets d'App + plusieurs tours joués (≈4 s mesurés à vide). */
+const TIMEOUT_INTEGRATION_MS = 20000;
+
 function createMemoryStorage(): StorageLike {
   const dump: Record<string, string> = {};
   return {
@@ -139,7 +142,7 @@ describe('Palmarès — enregistrement unique en fin de partie et interface UI',
     const afterSecondGame = loadHistory(window.localStorage);
     expect(afterSecondGame.games).toHaveLength(2);
     expect(afterSecondGame.games[0].id).not.toBe(firstId);
-  });
+  }, TIMEOUT_INTEGRATION_MS);
 
   it('2. affiche l’état vide explicite puis s’ouvre depuis l’accueil et depuis l’Historique de partie', async () => {
     const user = userEvent.setup();
