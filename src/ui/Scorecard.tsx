@@ -3,6 +3,7 @@ import {
   AI_LEVELS,
   canInteractWithViewedSheet,
   formatPlayerDisplayName,
+  getActivePlayerColorDiceHints,
   getCurrentTempPick,
   getManualLockPriorityList,
   getPlayerAvatar,
@@ -12,6 +13,7 @@ import {
   getTotalScore,
   getValidCellsForCurrentPhase,
   ROW_DEFS,
+  shouldShowColorDiceIndicator,
   type GameState,
   type RemainingMoveInfo,
   type RowKey,
@@ -44,6 +46,13 @@ const SCORE_LEGEND = [
   ['12x', '78'],
 ] as const;
 
+const COLOR_HINT_BORDER_CLASSES: Record<RowKey, string> = {
+  red: 'border-red-600/50',
+  yellow: 'border-yellow-600/50',
+  green: 'border-green-600/50',
+  blue: 'border-blue-600/50',
+};
+
 export function Scorecard({
   state,
   sheetEnterKey,
@@ -68,6 +77,17 @@ export function Scorecard({
   const playerDisp = formatPlayerDisplayName(player, state.players);
   const activeDisp = formatPlayerDisplayName(activePlayer, state.players);
   const canInteract = canInteractWithViewedSheet(state);
+
+  // Aperçu Action 2 (dés colorés) sur la feuille du joueur actif pendant Action 1
+  const colorHintCellSet = new Set<string>();
+  if (state.phase === 'PHASE_1' && shouldShowColorDiceIndicator(state) && isViewingActive) {
+    for (const hint of getActivePlayerColorDiceHints(state)) {
+      if (hint.locked) continue;
+      for (const idx of hint.legalIdxs) {
+        colorHintCellSet.add(`${hint.row}:${idx}`);
+      }
+    }
+  }
 
   const notices = state.lockArbitrationNotices || {};
   let activeNotice = notices[player.id] || null;
@@ -331,6 +351,10 @@ export function Scorecard({
                     const isSkipped = !isCrossedPermanent && idx < rightmost;
                     const isValid = validMap.has(`${r.key}:${idx}`);
                     const isLoserAlt = !isValid && loserAltMap.has(`${r.key}:${idx}`);
+                    const isColorHint =
+                      !isCrossedPermanent &&
+                      !isLockedGlobal &&
+                      colorHintCellSet.has(`${r.key}:${idx}`);
                     const isLastNeedsFive =
                       idx === 10 && !isCrossedPermanent && player.rows[r.key].length < 5;
                     const animKey = `${player.id}:${r.key}:${idx}`;
@@ -387,6 +411,7 @@ export function Scorecard({
                         key={idx}
                         type="button"
                         data-cell={`${r.key}:${idx}`}
+                        data-color-hint-cell={isColorHint ? 'true' : undefined}
                         aria-label={`${r.label} ${num}`}
                         disabled={!isValid && !isLoserAlt && !isManualLockedCandidate}
                         style={applyTextColor ? { color: r.textCol } : undefined}
@@ -396,6 +421,13 @@ export function Scorecard({
                         <span className={isLastNeedsFive && !isLockedGlobal ? 'opacity-65' : ''}>
                           {num}
                         </span>
+                        {isColorHint && !isTempSelected && (
+                          <span
+                            aria-hidden="true"
+                            data-color-hint-frame={r.key}
+                            className={`pointer-events-none absolute inset-[1px] rounded-[5px] sm:rounded-md border-2 border-dashed bg-transparent ${COLOR_HINT_BORDER_CLASSES[r.key]}`}
+                          />
+                        )}
                         {(isCrossedPermanent || isTempSelected) && (
                           <svg
                             viewBox="0 0 36 36"
