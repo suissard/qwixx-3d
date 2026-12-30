@@ -17,6 +17,7 @@ export interface ColorDieHint {
   dieValue: number;
   sums: number[];
   legalSums: number[];
+  legalIdxs: number[];
   hasLegalMove: boolean;
   locked: boolean;
 }
@@ -180,8 +181,10 @@ export function buildAiDecisionState(
 
 /**
  * Indique si l'indicateur discret des dés colorés doit être affiché :
- * uniquement après le lancer (Action 1 ou Action 2) et lorsque c'est le tour
- * du joueur courant (hors IA). Reste affiché et figé pendant les validations.
+ * uniquement après le lancer (Action 1 ou Action 2) et lorsque le joueur actif
+ * est humain. En multijoueur, réservé au joueur actif sur son propre appareil ;
+ * en mode local / saisie, suit toujours le joueur actif quelle que soit la
+ * feuille consultée.
  */
 export function shouldShowColorDiceIndicator(state: GameState | null | undefined): boolean {
   if (!state || state.screen !== 'GAME') return false;
@@ -192,13 +195,14 @@ export function shouldShowColorDiceIndicator(state: GameState | null | undefined
   if (isMulti) {
     return activePlayer.id === state.myPlayerId;
   }
-  return state.viewingPlayerIdx === state.activePlayerIdx;
+  return true;
 }
 
 /**
- * Calcule les 4 pastilles de dés colorés (rouge, jaune, vert, bleu dans l'ordre
- * du plateau) pour le joueur actif en réutilisant directement `getLegalMovesForState`
- * sur la phase Action 2 — sans réimplémenter la règle de légalité.
+ * Calcule les 4 pastilles et repères de dés colorés (rouge, jaune, vert, bleu
+ * dans l'ordre du plateau) pour le joueur actif en réutilisant directement
+ * `getLegalMovesForState` sur la phase Action 2 — sans réimplémenter la règle
+ * de légalité.
  */
 export function getActivePlayerColorDiceHints(state: GameState | null | undefined): ColorDieHint[] {
   if (!state) return [];
@@ -214,6 +218,7 @@ export function getActivePlayerColorDiceHints(state: GameState | null | undefine
     const sums =
       white1 === white2 ? [white1 + dieValue] : [white1 + dieValue, white2 + dieValue];
     const legalMovesForRow = legalMoves.filter((m) => m.row === rowDef.key);
+    const legalIdxs = legalMovesForRow.map((m) => m.idx);
     const legalSums = legalMovesForRow.map((m) => rowDef.numbers[m.idx]);
 
     return {
@@ -222,6 +227,7 @@ export function getActivePlayerColorDiceHints(state: GameState | null | undefine
       dieValue,
       sums,
       legalSums,
+      legalIdxs,
       hasLegalMove: legalMovesForRow.length > 0,
       locked,
     };
